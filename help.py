@@ -14,16 +14,22 @@ CRATE — quick reference
 COMMANDS
   crate run        full pipeline: yt-dlp check → sync → analyze → sort preview → apply? [y/n]
   crate sync       download new tracks from Spotify + SoundCloud → ~/Desktop/Music/_staging/
-  crate grab <link> [--no-sc]   download any Spotify/SoundCloud playlist →
+  crate grab <link> [--no-sc]   download from a link:
+                       playlist (Spotify/SoundCloud) →
                        ~/Desktop/Music/Downloaded Playlists/<Spotify|SoundCloud>/<Playlist Name>/
                        (same search order as sync; re-run the link to fetch only new tracks)
-                       --no-sc skips SoundCloud (best for mainstream playlists)
                        Each folder keeps a hidden .crate-archive.txt — move the MP3s
                        anywhere, but leave that file or the playlist re-downloads.
+                       single track (SoundCloud/Spotify track, YouTube video) → _staging/
+                       SoundCloud links download that exact upload with Go+ (the uploader's
+                       original WAV/MP3 when offered, else 256k); Spotify tracks are searched
+                       like sync. Logged in archive.txt so sync won't fetch it again.
+                       --no-sc skips SoundCloud (best for mainstream playlists)
   crate analyze    score every track in _staging/ for energy (0–100) → analysis.csv
   crate sort       preview where each track goes → writes sort_overrides.txt
   crate sort --apply   move tracks into house/peak, house/warm up, house/closing
   crate rename     fix filenames to "Track Name - Artist" from ID3 tags (--apply to rename)
+  crate fixname    swap or set names that sync/grab had to guess (crate fixname show)
   crate update     check PyPI for newer yt-dlp + other dependencies
   crate help       this page
 
@@ -34,6 +40,8 @@ TYPICAL WORKFLOW
   Any other playlist:
     crate grab <link> --no-sc  → Downloaded Playlists/Spotify/<name>/, move into
                                  your folders, import into rekordbox
+  One track (instead of dlmp3):
+    crate grab <track link>    → _staging/, best quality your Go+ login gets
 
   Energy sort (crate run / crate sort --apply) still moves tracks into
   house/peak, house/warm up, house/closing — answer n at "Apply sort?" if your
@@ -65,13 +73,20 @@ SYNC — how downloads work
   lyric videos. The downloaded file's length is re-checked; if off, it's deleted.
   The comment tag records the source URL and original quality.
 
-  Output: 320kbps MP3 named "Track Name - Artist.mp3", tagged, with square cover art
+  Output: "Track Name - Artist.mp3" (320kbps), tagged, with square cover art
   (Spotify's official album cover when the track comes from Spotify, else the source's).
-  SoundCloud playlist tracks are named after the SC account (often a label or reposter),
-  unless they end up coming from YouTube Music: then the official artist credit is used.
+  When the uploader offers their original file on SoundCloud (Go+ "Original" download),
+  crate keeps it: lossless → .wav, an original MP3 untouched. rekordbox reads WAV title/artist
+  but shows no cover for WAVs.
+
+  Names
+    Spotify tracks: Spotify's artist + title. SoundCloud tracks: SoundCloud's artist field,
+    else "Artist - Track" in the title (order checked against the uploader and Spotify),
+    else the uploader. If the order is a pure guess the track is marked "(name guessed)" and
+    listed at the end of the run — swap it with crate fixname.
 
   Quality
-    Every file is 320kbps, but real quality depends on the source.
+    Real quality depends on the source.
     - SoundCloud gives you whatever the uploader uploaded — often a 128–160kbps
       file, even with Go+.
     - YouTube audio is usually full-range (~20kHz) and often as good or better.
@@ -126,6 +141,25 @@ SORT — into house folders
 
   Thresholds live at the top of sort.py. A new preview overwrites
   sort_overrides.txt — apply your edits before running another sort.
+
+
+─────────────────────────────────────────────────────────────────────────────
+FIXNAME — guessed names
+─────────────────────────────────────────────────────────────────────────────
+  When a SoundCloud/YouTube title gives no clue whether it's "Artist - Track" or
+  "Track - Artist", crate assumes "Artist - Track" and lists the track at the end of
+  the run with a number. Numbers stay the same until you deal with them.
+
+  crate fixname show                 list guesses not dealt with yet
+  crate fixname 4                    swap title and artist of #4
+  crate fixname 4 "Track - Artist"   set exactly that name on #4
+  crate fixname a                    swap all listed guesses
+  crate fixname ok 4  /  ok a        name is right: remove #4 / all from the list
+  crate fixname <file> ["Track - Artist"]   any file (drag it into the terminal)
+
+  Renames the file and fixes its title/artist tags together; never overwrites a file.
+  Moved it into a House folder already? It's found by name. Fix before importing into
+  rekordbox — otherwise Auto Relocate + Reload Tag.
 
 
 ─────────────────────────────────────────────────────────────────────────────

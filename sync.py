@@ -10,16 +10,24 @@ import re
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
+from typing import NamedTuple
 
 from dotenv import load_dotenv
+import mutagen
 from mutagen.id3 import ID3, TIT2, TPE1, TPE2, COMM, APIC, ID3NoHeaderError, TALB
 from mutagen.mp3 import MP3
+from mutagen.wave import WAVE
 from urllib.parse import quote
 from urllib.request import urlopen
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth, SpotifyOauthError
 import yt_dlp
 from thefuzz import fuzz
+
+import guesses
+from naming import BRACKETS, Name, same_artist, same_title, sc_name, yt_name
+from wavtags import write_info
 
 # --- Paths ---
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -43,6 +51,21 @@ SEARCH_RESULTS     = 5    # candidates checked per YouTube search
 TRACK_DELAY         = 3     # seconds between each track download (avoids SC throttling)
 TRACK_DELAY_AFTER_429 = 10  # seconds between tracks after a 429 has been hit
 SC_RETRY_WAITS      = [10, 30, 60]  # exponential backoff for SC 429 retries
+
+
+@dataclass
+class Track:
+    """One track to download. `key` is the archive/sources/failed line and never changes format:
+    Spotify "Artist - Title", SoundCloud "uploader - title"."""
+    key: str
+    duration: int | None
+    origin: str                       # "spotify" | "soundcloud" | "youtube"
+    cover_url: str | None = None      # Spotify cover
+    spotify_name: str | None = None   # "Artist - Title" from Spotify (Spotify tracks, or SC tracks also on Spotify)
+    sc_uploader: str = ""
+    sc_title: str = ""
+    sc_artists: tuple = ()
+    url: str | None = None            # exact link to download first (single-track grab); None = search
 
 
 # ---------------------------------------------------------------------------
@@ -69,16 +92,24 @@ def load_config():
 # Fetching
 # ---------------------------------------------------------------------------
 
-def get_spotify(config):
+def get_spotify(config, fail_fast=False):
     """Log in to Spotify. Spotify refresh tokens expire after 6 months —
-    when that happens, discard the cached token and redo the browser login."""
+    when that happens, discard the cached token and redo the browser login.
+    fail_fast: only the saved login, no browser, no retries, 10s timeouts — raises instead of waiting
+    (spotipy otherwise sleeps silently for minutes on a 429, or waits for a browser login)."""
     auth = SpotifyOAuth(
         client_id=config["spotify_client_id"],
         client_secret=config["spotify_client_secret"],
         redirect_uri=config["spotify_redirect_uri"],
         scope="playlist-read-private",
         cache_path=SPOTIFY_CACHE,
+        open_browser=not fail_fast,
+        **({"requests_timeout": 10} if fail_fast else {}),
     )
+    if fail_fast:
+        if not auth.validate_token(auth.cache_handler.get_cached_token()):
+            raise RuntimeError("no saved Spotify login")
+        return spotipy.Spotify(auth_manager=auth, retries=0, status_retries=0, requests_timeout=10)
     try:
         auth.get_access_token(as_dict=False)
     except SpotifyOauthError as e:
@@ -127,18 +158,27 @@ def fetch_spotify_tracks(config, playlist_id):
             if not track:
                 print(f"    WARNING: item with no track field: {item}")
                 continue
-            artist = track["artists"][0]["name"] if track.get("artists") else ""
-            title = track.get("name", "")
-            duration_ms = track.get("duration_ms")
-            duration = round(duration_ms / 1000) if duration_ms else None
-            if artist and title:
-                tracks.append((f"{artist} - {title}", duration, spotify_cover(track)))
+            record = spotify_track_record(track)
+            if record:
+                tracks.append(record)
             else:
-                print(f"    WARNING: missing artist or title — artist={artist!r} title={title!r}")
+                print(f"    WARNING: missing artist or title — {track.get('name')!r}")
         results = sp.next(results) if results.get("next") else None
         page += 1
 
     return tracks
+
+
+def spotify_track_record(track):
+    """Track from a Spotify API track object (first artist + name); None if either is missing."""
+    artist = track["artists"][0]["name"] if track.get("artists") else ""
+    title = track.get("name", "")
+    if not (artist and title):
+        return None
+    duration_ms = track.get("duration_ms")
+    key = f"{artist} - {title}"
+    return Track(key, round(duration_ms / 1000) if duration_ms else None, "spotify",
+                 cover_url=spotify_cover(track), spotify_name=key)
 
 
 def fetch_soundcloud_tracks(url):
@@ -206,18 +246,25 @@ def fetch_soundcloud_tracks(url):
             if not track_info:
                 continue
 
-            title = track_info.get("title") or ""
-            uploader = track_info.get("uploader") or track_info.get("channel") or ""
-            duration = track_info.get("duration")  # seconds, may be None
-            if not title:
+            track = sc_track_from_info(track_info)
+            if not track:
                 print(f"  WARNING: no title for {track_url}, skipping")
                 continue
-
-            track_str = f"{uploader} - {title}" if uploader else title
-            tracks.append((track_str, duration))
-            print(f"  [{i}/{len(track_urls)}] {track_str}")
+            tracks.append(track)
+            print(f"  [{i}/{len(track_urls)}] {track.key}")
 
     return tracks
+
+
+def sc_track_from_info(info):
+    """Track from yt-dlp SoundCloud metadata; None without a title. Key stays "uploader - title" as always."""
+    title = info.get("title") or ""
+    if not title:
+        return None
+    uploader = info.get("uploader") or info.get("channel") or ""
+    key = f"{uploader} - {title}" if uploader else title
+    return Track(key, info.get("duration"), "soundcloud", sc_uploader=uploader, sc_title=title,
+                 sc_artists=tuple(info.get("artists") or []))
 
 
 # ---------------------------------------------------------------------------
@@ -226,23 +273,17 @@ def fetch_soundcloud_tracks(url):
 
 def deduplicate_tracks(spotify_tracks, sc_tracks):
     """
-    Inputs are lists of (track_str, duration[, cover_url]) tuples.
-    SC tracks are preferred; Spotify tracks are added only if no duplicate found.
-    Returns a deduplicated list of the same tuples.
+    SC tracks are preferred (downloaded SoundCloud-first, archive key unchanged); a Spotify track matching one
+    (≥ DEDUP_THRESHOLD) is dropped, but its clean name and cover are attached to that SC track.
+    Spotify tracks with no match are added.
     """
     merged = list(sc_tracks)
-    merged_strs = [t[0] for t in merged]
-
-    for item in spotify_tracks:
-        sp_track = item[0]
-        is_dup = any(
-            fuzz.ratio(sp_track.lower(), existing.lower()) >= DEDUP_THRESHOLD
-            for existing in merged_strs
-        )
-        if not is_dup:
-            merged.append(item)
-            merged_strs.append(sp_track)
-
+    for sp in spotify_tracks:
+        dup = next((t for t in merged if fuzz.ratio(sp.key.lower(), t.key.lower()) >= DEDUP_THRESHOLD), None)
+        if dup is None:
+            merged.append(sp)
+        elif dup.origin == "soundcloud" and not dup.spotify_name:
+            dup.spotify_name, dup.cover_url = sp.spotify_name, sp.cover_url
     return merged
 
 
@@ -295,12 +336,30 @@ def split_artist_title(intended_track):
     return intended_track.strip(), ''
 
 
-def write_tags(filepath, artist, title, comment=None):
+def is_wav(path):
+    return path.lower().endswith(".wav")
+
+
+def _load_tags(filepath):
+    """(ID3 tags, save function) for an MP3, or for the ID3 chunk inside a WAV."""
+    if is_wav(filepath):
+        f = WAVE(filepath)
+        if f.tags is None:
+            f.add_tags()
+        return f.tags, f.save
+    if not filepath.lower().endswith(".mp3"):
+        raise ValueError("only MP3 and WAV files are tagged")  # an ID3 header would corrupt AIFF/M4A/FLAC
     try:
-        try:
-            tags = ID3(filepath)
-        except ID3NoHeaderError:
-            tags = ID3()
+        tags = ID3(filepath)
+    except ID3NoHeaderError:
+        tags = ID3()
+    return tags, lambda: tags.save(filepath)
+
+
+def write_tags(filepath, artist, title, comment=None):
+    """Title/artist/source comment for a new download. WAVs also get the INFO chunk rekordbox reads."""
+    try:
+        tags, save = _load_tags(filepath)
         tags['TIT2'] = TIT2(encoding=3, text=title)
         tags['TPE1'] = TPE1(encoding=3, text=artist)
         tags['TPE2'] = TPE2(encoding=3, text=artist)
@@ -308,9 +367,29 @@ def write_tags(filepath, artist, title, comment=None):
         if comment:
             tags.delall('COMM')
             tags.add(COMM(encoding=3, lang='eng', desc='', text=comment))
-        tags.save(filepath)
+        save()
+        if is_wav(filepath):
+            write_info(filepath, {"INAM": title, "IART": artist})
     except Exception as e:
         print(f"  WARNING: could not write tags: {e}")
+
+
+def set_title_artist(path, artist, title):
+    """Change only title + artist (album artist too if it was the old artist) — comments, cover, album untouched.
+    For WAVs the INFO chunk is written first: if it can't be, nothing has changed."""
+    if is_wav(path):
+        write_info(path, {"INAM": title, "IART": artist})
+    tags, save = _load_tags(path)
+    old_artist = str(tags.get("TPE1") or "")
+    tags.setall("TIT2", [TIT2(encoding=3, text=title)])
+    tags.setall("TPE1", [TPE1(encoding=3, text=artist)])
+    if not tags.get("TPE2") or str(tags.get("TPE2")) == old_artist:
+        tags.setall("TPE2", [TPE2(encoding=3, text=artist)])
+    save()
+
+
+def audio_length(path):
+    return mutagen.File(path).info.length
 
 
 def clean_for_compare(s):
@@ -578,176 +657,310 @@ def embed_cover(filepath, cover_url):
             ["ffmpeg", "-v", "error", "-i", "pipe:0", "-vf", "crop='min(iw,ih)':'min(iw,ih)'",
              "-frames:v", "1", "-f", "mjpeg", "pipe:1"],
             input=data, capture_output=True, check=True).stdout
-        tags = ID3(filepath)
+        tags, save = _load_tags(filepath)
         tags.delall("APIC")
         tags.add(APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=data))
-        tags.save(filepath)
+        save()
         return True
     except Exception as e:
-        print(f"    WARNING: could not use Spotify cover, keeping YouTube/SC artwork: {e}")
+        print(f"    WARNING: could not embed the cover art, keeping the original artwork: {e}")
         return False
 
 
-def download_candidate(candidate, intended_track, expected_duration, out_dir, use_cookies,
-                       tolerance=DURATION_TOLERANCE, cover_url=None, use_credit=False):
-    """
-    Downloads one verified candidate to out_dir as 'Title - Artist.mp3' (320kbps, tagged, cover art,
-    source URL + original codec/bitrate in the comment tag).
-    Deletes the file and returns None if its real length is off by more than `tolerance`.
-    If cover_url is given (Spotify album art), it replaces the YouTube/SC thumbnail.
-    If use_credit is set (SC playlist tracks), a YouTube Music result is named after its official credit.
-    """
-    artist, title = (use_credit and ytmusic_credit(candidate)) or split_artist_title(intended_track)
-    safe_name = sanitize_filename(f"{title} - {artist}") if title else sanitize_filename(intended_track)
-    output_mp3 = os.path.join(out_dir, f"{safe_name}.mp3")
+class Saved(NamedTuple):
+    path: str
+    guessed: bool   # name order guessed from a SoundCloud/YouTube title (no artist field, uploader or Spotify clue)
+    quality: str    # e.g. "aac 256kbps → MP3 320"
 
-    opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "format": "bestaudio/best",
-        "writethumbnail": True,
-        "postprocessors": [
-            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "320"},
-            {"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"},
-            {"key": "EmbedThumbnail", "already_have_thumbnail": False},
-        ],
-        # YouTube thumbnails are 16:9 with the square cover centred — crop the centre square
-        # so rekordbox shows it (SC artwork is already square, so the crop is a no-op there)
-        "postprocessor_args": {
-            "thumbnailsconvertor+ffmpeg_o": ["-c:v", "mjpeg", "-vf", "crop='min(iw,ih)':'min(iw,ih)'"],
-        },
-        "outtmpl": os.path.join(out_dir, f"{safe_name}.%(ext)s"),
-    }
-    if use_cookies:
-        opts["cookiefile"] = COOKIES_FILE
 
-    with yt_dlp.YoutubeDL(opts) as ydl:
+class DownloadResult(NamedTuple):
+    success: bool
+    source: str | None   # "SC" / "YT" on success
+    reason: str | None   # why it failed
+    hit_429: bool
+    saved: Saved | None
+
+
+_lookup_client = None
+
+
+def _spotify_lookup():
+    """One fail-fast Spotify client per run, only created when a name actually needs checking.
+    If it can't be created (no saved login, network), later checks don't retry it this run."""
+    global _lookup_client
+    if _lookup_client is False:
+        raise RuntimeError("Spotify lookup unavailable")
+    if _lookup_client is None:
         try:
-            info = ydl.extract_info(candidate["url"], download=True)
+            _lookup_client = get_spotify(load_config(), fail_fast=True)
+        except Exception:
+            _lookup_client = False
+            raise
+    return _lookup_client
+
+
+def spotify_track_exists(artist, title):
+    """Does Spotify have this exact artist + title? Any error (no login, 429, timeout) counts as no."""
+    try:
+        a = BRACKETS.sub("", artist).replace('"', "").strip()[:80]
+        t = BRACKETS.sub("", title).replace('"', "").strip()[:80]
+        items = _spotify_lookup().search(q=f'artist:"{a}" track:"{t}"', type="track", limit=5)["tracks"]["items"]
+        return any(any(same_artist(x["name"], artist) for x in it.get("artists") or []) and same_title(it["name"], title)
+                   for it in items)
+    except Exception:
+        return False
+
+
+def pick_name(track, candidate):
+    """Spotify name → YouTube Music credit → SoundCloud/YouTube naming rule → the track key."""
+    if track.spotify_name:
+        return Name(*split_artist_title(track.spotify_name))
+    if track.origin in ("soundcloud", "youtube"):
+        credit = ytmusic_credit(candidate)
+        if credit:
+            return Name(*credit)
+    if track.origin == "soundcloud":
+        return sc_name(track.sc_uploader, track.sc_title, list(track.sc_artists), exists=spotify_track_exists)
+    if track.origin == "youtube":
+        return yt_name(candidate, exists=spotify_track_exists)
+    return Name(*split_artist_title(track.key))
+
+
+def search_query(track, youtube):
+    """SoundCloud is searched with the track's own key; YouTube with Spotify's clean name when there is one."""
+    return (track.spotify_name or track.key) if youtube else track.key
+
+
+def original_kind(info):
+    """The uploader's own file (SoundCloud's "download" format): "wav" for lossless, "mp3" for an MP3, else None."""
+    if info.get("format_id") != "download":
+        return None
+    ext = (info.get("ext") or "").lower()
+    if ext in ("wav", "aif", "aiff", "flac"):
+        return "wav"
+    return "mp3" if ext == "mp3" else None
+
+
+MP3_POSTPROCESSING = {
+    "writethumbnail": True,
+    "postprocessors": [
+        {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "320"},
+        {"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"},
+        {"key": "EmbedThumbnail", "already_have_thumbnail": False},
+    ],
+    # YouTube thumbnails are 16:9 with the square cover centred — crop the centre square
+    # so rekordbox shows it (SC artwork is already square, so the crop is a no-op there)
+    "postprocessor_args": {
+        "thumbnailsconvertor+ffmpeg_o": ["-c:v", "mjpeg", "-vf", "crop='min(iw,ih)':'min(iw,ih)'"],
+    },
+}
+
+
+def candidate_with_info(candidate, info):
+    """The candidate with the upload's own title / uploader / music credit from its full metadata
+    (an exact link's candidate only knows the track key)."""
+    return {**candidate,
+            "title": info.get("title") or candidate.get("title"),
+            "uploader": info.get("uploader") or info.get("channel") or candidate.get("uploader"),
+            "artists": info.get("artists") or candidate.get("artists") or [],
+            "track": info.get("track") or candidate.get("track")}
+
+
+def download_candidate(candidate, track, out_dir, use_cookies, tolerance=DURATION_TOLERANCE):
+    """
+    Downloads one verified candidate to out_dir as 'Title - Artist.ext' (name from pick_name(), tagged, cover art,
+    source URL + original codec/bitrate in the comment tag):
+      - the uploader's original file when SoundCloud offers it: lossless → .wav, MP3 → kept as-is
+      - anything else → 320kbps MP3
+    Deletes the file and returns None if its real length is off by more than `tolerance`.
+    track.cover_url (Spotify album art) replaces the YouTube/SC thumbnail.
+    Returns Saved, or None; an existing file with the same name is left alone and reported as "already there".
+    """
+    base_opts = {"quiet": True, "no_warnings": True, "format": "bestaudio/best", "noplaylist": True}
+    if use_cookies:
+        base_opts["cookiefile"] = COOKIES_FILE
+    with yt_dlp.YoutubeDL(base_opts) as ydl:
+        try:
+            info = ydl.extract_info(candidate["url"], download=False)
         except Exception:
             return None
 
-    if not os.path.exists(output_mp3):
+    kind = original_kind(info)
+    name = pick_name(track, candidate_with_info(candidate, info))
+    title = name.title or track.key
+    safe_name = sanitize_filename(f"{title} - {name.artist}" if name.artist and name.title else title)
+    for ext in ("mp3", "wav"):
+        existing = os.path.join(out_dir, f"{safe_name}.{ext}")
+        if os.path.exists(existing):
+            return Saved(existing, False, "already there")
+
+    opts = {**base_opts, "outtmpl": os.path.join(out_dir, f"{safe_name}.%(ext)s")}
+    if kind is None:
+        opts.update(MP3_POSTPROCESSING)
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        try:
+            info = ydl.process_ie_result(info, download=True)
+        except Exception:
+            return None
+
+    src_ext = (info.get("ext") or "").lower()
+    output = os.path.join(out_dir, f"{safe_name}.{'wav' if kind == 'wav' else 'mp3'}")
+    if kind == "wav" and src_ext != "wav":
+        source_file = os.path.join(out_dir, f"{safe_name}.{src_ext}")
+        try:  # AIFF/FLAC → WAV, lossless (24-bit holds 16- and 24-bit sources)
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", source_file, "-c:a", "pcm_s24le", output],
+                           check=True, capture_output=True)
+        except Exception:
+            print("    ✗ couldn't convert the original to WAV — skipped")
+            for leftover in (source_file, output):
+                if os.path.exists(leftover):
+                    os.remove(leftover)
+            return None
+        os.remove(source_file)
+    if not os.path.exists(output):
         # Fallback: rename if postprocessor produced a different extension
         for ext in ["m4a", "aac", "mp4", "webm", "opus", "ogg"]:
             candidate_file = os.path.join(out_dir, f"{safe_name}.{ext}")
             if os.path.exists(candidate_file):
-                os.rename(candidate_file, output_mp3)
+                os.rename(candidate_file, output)
                 break
         else:
             return None
 
-    if expected_duration is not None:
-        actual = MP3(output_mp3).info.length
-        if abs(actual - expected_duration) > tolerance:
-            print(f"    ✗ downloaded file is {actual - expected_duration:+.0f}s off — deleted")
-            os.remove(output_mp3)
+    if track.duration is not None:
+        actual = audio_length(output)
+        if abs(actual - track.duration) > tolerance:
+            print(f"    ✗ downloaded file is {actual - track.duration:+.0f}s off — deleted")
+            os.remove(output)
             return None
 
-    abr = info.get("abr")
-    source = f"{info.get('webpage_url') or candidate['url']} | {info.get('acodec') or '?'} {round(abr) if abr else '?'}kbps"
-    write_tags(output_mp3, artist, title or intended_track, comment=source)
-    if cover_url:
-        embed_cover(output_mp3, cover_url)
-    return output_mp3
+    if kind:
+        codec, quality = f"original {src_ext}", f"original {kind.upper()}"
+    else:
+        abr = info.get("abr")
+        codec = f"{info.get('acodec') or '?'} {round(abr) if abr else '?'}kbps"
+        quality = f"{codec} → MP3 320"
+    write_tags(output, name.artist, title, comment=f"{info.get('webpage_url') or candidate['url']} | {codec}")
+    cover = track.cover_url or (info.get("thumbnail") if kind else None)
+    if cover:
+        embed_cover(output, cover)
+    return Saved(output, name.guessed, quality)
 
 
-def try_candidates(candidates, track, expected_duration, out_dir, use_cookies, cover_url=None, use_credit=False):
-    """Verifies candidates, logs every rejection, downloads the best passing one.
+def try_candidates(candidates, track, query, out_dir, use_cookies):
+    """Verifies candidates against `query`, logs every rejection, downloads the best passing one.
     Falls through to the next passing candidate if a download fails its length check."""
-    passing, rejected = pick_candidates(candidates, track, expected_duration)
+    passing, rejected = pick_candidates(candidates, query, track.duration)
     for c, reason in rejected:
         print(f"    ✗ {describe(c)} — {reason}")
     for c in passing:
         print(f"    ✓ {describe(c)}")
-        path = download_candidate(c, track, expected_duration, out_dir, use_cookies, cover_url=cover_url,
-                                  use_credit=use_credit)
-        if path:
-            return path
+        saved = download_candidate(c, track, out_dir, use_cookies)
+        if saved:
+            return saved
     return None
 
 
-def download_track(track, expected_duration=None, out_dir=STAGING_DIR, use_soundcloud=True, cover_url=None,
-                   use_credit=False):
+def download_track(track, out_dir=STAGING_DIR, use_soundcloud=True):
     """
     Tries each source in priority order, stopping at the first verified download:
+      0. the track's exact link, if it has one (single-track grab)
       1. exact SoundCloud   2. fuzzy SoundCloud   3. YouTube Music songs (top 5)   4. YouTube videos (top 5)
     If nothing passes, one more try over everything seen with RELAXED_TOLERANCE (clean results only).
-    use_credit: name a YouTube Music download after its official artist credit (see ytmusic_credit).
-    Returns (success: bool, source: str | None, reason: str | None, hit_429: bool).
-    source is 'SC' or 'YT' on success, None on failure.
+    Returns a DownloadResult; source is 'SC' or 'YT' on success.
     """
     ever_429 = False
     seen = []
+    sc_query, yt_query = search_query(track, youtube=False), search_query(track, youtube=True)
+
+    if track.url:
+        print("  → exact link")
+        is_sc = track.origin == "soundcloud"
+        link = {"url": track.url, "title": track.sc_title or track.key, "uploader": track.sc_uploader,
+                "duration": track.duration, "source": "sc" if is_sc else "yt", "artists": [], "track": None}
+        saved = download_candidate(link, track, out_dir, use_cookies=is_sc)
+        if saved:
+            return DownloadResult(True, "SC" if is_sc else "YT", None, False, saved)
 
     if use_soundcloud:
-        for query, label in [(f'scsearch1:"{track}"', "exact SC"), (f"scsearch1:{track}", "fuzzy SC")]:
+        for query, label in [(f'scsearch1:"{sc_query}"', "exact SC"), (f"scsearch1:{sc_query}", "fuzzy SC")]:
             print(f"  → {label}")
             candidates, hit_429 = search_soundcloud(query)
             ever_429 = ever_429 or hit_429
             seen += candidates
-            if try_candidates(candidates, track, expected_duration, out_dir, use_cookies=True, cover_url=cover_url):
-                return True, "SC", None, ever_429
+            saved = try_candidates(candidates, track, sc_query, out_dir, use_cookies=True)
+            if saved:
+                return DownloadResult(True, "SC", None, ever_429, saved)
 
     print("  → YT Music")
-    for c in search_youtube_music(track):
+    for c in search_youtube_music(yt_query):
         seen.append(c)
-        if try_candidates([c], track, expected_duration, out_dir, use_cookies=False, cover_url=cover_url,
-                          use_credit=use_credit):
-            return True, "YT", None, ever_429
+        saved = try_candidates([c], track, yt_query, out_dir, use_cookies=False)
+        if saved:
+            return DownloadResult(True, "YT", None, ever_429, saved)
 
     print("  → YT search")
-    candidates = search_youtube(track)
+    candidates = search_youtube(yt_query)
     seen += candidates
-    if try_candidates(candidates, track, expected_duration, out_dir, use_cookies=False, cover_url=cover_url):
-        return True, "YT", None, ever_429
+    saved = try_candidates(candidates, track, yt_query, out_dir, use_cookies=False)
+    if saved:
+        return DownloadResult(True, "YT", None, ever_429, saved)
 
-    if expected_duration is not None:
-        relaxed = relaxed_candidates(seen, track, expected_duration)
+    if track.duration is not None:
+        relaxed = (relaxed_candidates([c for c in seen if c["source"] == "sc"], sc_query, track.duration) +
+                   relaxed_candidates([c for c in seen if c["source"] != "sc"], yt_query, track.duration))
         if relaxed:
             print(f"  → second try (±{RELAXED_TOLERANCE}s, clean results only)")
         for c in relaxed:
             print(f"    ✓ {describe(c)}")
-            if download_candidate(c, track, expected_duration, out_dir, use_cookies=c["source"] == "sc",
-                                  tolerance=RELAXED_TOLERANCE, cover_url=cover_url, use_credit=use_credit):
-                return True, "SC" if c["source"] == "sc" else "YT", None, ever_429
+            saved = download_candidate(c, track, out_dir, use_cookies=c["source"] == "sc", tolerance=RELAXED_TOLERANCE)
+            if saved:
+                return DownloadResult(True, "SC" if c["source"] == "sc" else "YT", None, ever_429, saved)
 
-    return False, None, "no result passed title + length checks", ever_429
+    return DownloadResult(False, None, "no result passed title + length checks", ever_429, None)
 
 
 def download_all(tracks, out_dir, archive_file, failed_file, sources_file=None, use_soundcloud=True):
     """
-    Downloads each (track, duration[, cover_url]) into out_dir, logging successes to archive_file
+    Downloads each Track into out_dir, logging successes (by Track.key) to archive_file
     (and sources_file if given) and failures to failed_file.
-    Returns (downloaded, sc_count, yt_count, failed_count).
+    Returns (downloaded, sc_count, yt_count, failed_count, guessed) — guessed = [(number, path)] added to the
+    guess list as each track finishes (so Ctrl+C mid-run doesn't lose them).
     """
     failed = load_failed(failed_file)
+    archived = load_archive(archive_file)  # a re-grabbed link (e.g. for the original WAV) isn't logged twice
     downloaded_count = 0
     failed_count = 0
     sc_count = 0
     yt_count = 0
+    guessed = []
     current_delay = TRACK_DELAY
 
-    for i, (track, duration, *extra) in enumerate(tracks, 1):
-        cover_url = extra[0] if extra else None
+    for i, t in enumerate(tracks, 1):
+        track = t.key
         if i > 1:
             time.sleep(current_delay)
         print(f"[{i}/{len(tracks)}] {track}")
-        # SC tuples have no cover_url: their "artist" is the SC account, so prefer YT Music's real credit
-        success, source, reason, hit_429 = download_track(track, expected_duration=duration, out_dir=out_dir,
-                                                          use_soundcloud=use_soundcloud, cover_url=cover_url,
-                                                          use_credit=not extra)
+        result = download_track(t, out_dir=out_dir, use_soundcloud=use_soundcloud)
+        success, source, reason = result.success, result.source, result.reason
 
-        if hit_429 and current_delay < TRACK_DELAY_AFTER_429:
+        if result.hit_429 and current_delay < TRACK_DELAY_AFTER_429:
             current_delay = TRACK_DELAY_AFTER_429
             print(f"  SC throttling detected — increasing track delay to {current_delay}s for remaining downloads")
 
         if success:
-            with open(archive_file, "a", encoding="utf-8") as f:
-                f.write(f"{track}\n")
-            if sources_file:
-                with open(sources_file, "a", encoding="utf-8") as f:
-                    f.write(f"{track} — {source}\n")
+            saved = result.saved
+            print(f"    saved: {os.path.basename(saved.path)} ({saved.quality})"
+                  + ("   (name guessed)" if saved.guessed else ""))
+            if saved.guessed:
+                guessed += guesses.add([saved.path])
+            if track not in archived:
+                with open(archive_file, "a", encoding="utf-8") as f:
+                    f.write(f"{track}\n")
+                if sources_file:
+                    with open(sources_file, "a", encoding="utf-8") as f:
+                        f.write(f"{track} — {source}\n")
+                archived.add(track)
             if track in failed:
                 remove_from_failed(track, failed_file)
                 failed.discard(track)
@@ -763,7 +976,7 @@ def download_all(tracks, out_dir, archive_file, failed_file, sources_file=None, 
                 failed.add(track)
             failed_count += 1
 
-    return downloaded_count, sc_count, yt_count, failed_count
+    return downloaded_count, sc_count, yt_count, failed_count, guessed
 
 
 def main():
@@ -783,15 +996,17 @@ def main():
     print(f"  {len(all_tracks)} unique tracks total")
 
     archive = load_archive()
-    new_tracks = [item for item in all_tracks if item[0] not in archive]
+    new_tracks = [t for t in all_tracks if t.key not in archive]
     skipped_count = len(all_tracks) - len(new_tracks)
     print(f"  {skipped_count} already in archive, {len(new_tracks)} to download\n")
 
-    downloaded_count, sc_count, yt_count, failed_count = download_all(
+    downloaded_count, sc_count, yt_count, failed_count, guessed = download_all(
         new_tracks, STAGING_DIR, ARCHIVE_FILE, FAILED_FILE, SOURCES_FILE)
 
     print(f"\nDone. {downloaded_count} downloaded ({sc_count} from SC, {yt_count} from YT), "
           f"{skipped_count} skipped, {failed_count} failed.")
+    if guessed:
+        print("\n" + guesses.report(guessed))
 
 
 if __name__ == "__main__":
