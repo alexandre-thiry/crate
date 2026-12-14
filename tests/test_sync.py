@@ -301,3 +301,22 @@ def test_spotify_cover_handles_missing_images():
     from sync import spotify_cover
     assert spotify_cover({"album": {"album_type": "album", "images": []}}) is None
     assert spotify_cover({}) is None
+
+
+def test_ytmusic_credit_uses_official_artists_and_track():
+    from sync import ytmusic_credit
+    c = {**cand("We Could Be Love", "Hayden James", source="ytmusic"),
+         "artists": ["Hayden James", "AR/CO"], "track": "We Could Be Love"}
+    assert ytmusic_credit(c) == ("Hayden James & AR/CO", "We Could Be Love")
+
+
+def test_ytmusic_credit_falls_back_to_title_without_track():
+    from sync import ytmusic_credit
+    c = {**cand("A Little Conversation (Franky Rizardo Remix)", source="ytmusic"), "artists": ["Nick Curly"]}
+    assert ytmusic_credit(c) == ("Nick Curly", "A Little Conversation (Franky Rizardo Remix)")
+
+
+@pytest.mark.parametrize("source,artists", [("ytmusic", []), ("yt", ["Nick Curly"]), ("sc", ["Nick Curly"])])
+def test_ytmusic_credit_none_without_youtube_music_credit(source, artists):
+    from sync import ytmusic_credit
+    assert ytmusic_credit({**cand("Some Song", source=source), "artists": artists}) is None

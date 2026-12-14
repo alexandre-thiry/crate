@@ -182,6 +182,9 @@ def fetch_soundcloud_tracks(url):
         "quiet": True,
         "no_warnings": True,
         "cookiefile": COOKIES_FILE,
+        # DRM-protected tracks have no downloadable formats, but their metadata is still needed
+        # so download_track() can fall back to YouTube — without this they're silently dropped
+        "ignore_no_formats_error": True,
     }
 
     tracks = []
@@ -487,7 +490,18 @@ def _to_candidate(entry, source):
         "duration": entry.get("duration"),
         "url": entry.get("webpage_url") or entry.get("url"),
         "source": source,
+        "artists": entry.get("artists") or [],
+        "track": entry.get("track"),
     }
+
+
+def ytmusic_credit(candidate):
+    """(artist, title) from a YouTube Music result's official release credit, or None.
+    SC playlist tracks are named after the SC account, which is often a label or reposter —
+    when one is downloaded from YT Music, this gives it the real artist instead."""
+    if candidate.get("source") != "ytmusic" or not candidate.get("artists"):
+        return None
+    return " & ".join(candidate["artists"]), candidate.get("track") or candidate["title"]
 
 
 def search_soundcloud(query):
@@ -575,14 +589,15 @@ def embed_cover(filepath, cover_url):
 
 
 def download_candidate(candidate, intended_track, expected_duration, out_dir, use_cookies,
-                       tolerance=DURATION_TOLERANCE, cover_url=None):
+                       tolerance=DURATION_TOLERANCE, cover_url=None, use_credit=False):
     """
     Downloads one verified candidate to out_dir as 'Title - Artist.mp3' (320kbps, tagged, cover art,
     source URL + original codec/bitrate in the comment tag).
     Deletes the file and returns None if its real length is off by more than `tolerance`.
     If cover_url is given (Spotify album art), it replaces the YouTube/SC thumbnail.
+    If use_credit is set (SC playlist tracks), a YouTube Music result is named after its official credit.
     """
-    artist, title = split_artist_title(intended_track)
+    artist, title = (use_credit and ytmusic_credit(candidate)) or split_artist_title(intended_track)
     safe_name = sanitize_filename(f"{title} - {artist}") if title else sanitize_filename(intended_track)
     output_mp3 = os.path.join(out_dir, f"{safe_name}.mp3")
 
@@ -637,7 +652,7 @@ def download_candidate(candidate, intended_track, expected_duration, out_dir, us
     return output_mp3
 
 
-def try_candidates(candidates, track, expected_duration, out_dir, use_cookies, cover_url=None):
+def try_candidates(candidates, track, expected_duration, out_dir, use_cookies, cover_url=None, use_credit=False):
     """Verifies candidates, logs every rejection, downloads the best passing one.
     Falls through to the next passing candidate if a download fails its length check."""
     passing, rejected = pick_candidates(candidates, track, expected_duration)
@@ -645,17 +660,20 @@ def try_candidates(candidates, track, expected_duration, out_dir, use_cookies, c
         print(f"    ✗ {describe(c)} — {reason}")
     for c in passing:
         print(f"    ✓ {describe(c)}")
-        path = download_candidate(c, track, expected_duration, out_dir, use_cookies, cover_url=cover_url)
+        path = download_candidate(c, track, expected_duration, out_dir, use_cookies, cover_url=cover_url,
+                                  use_credit=use_credit)
         if path:
             return path
     return None
 
 
-def download_track(track, expected_duration=None, out_dir=STAGING_DIR, use_soundcloud=True, cover_url=None):
+def download_track(track, expected_duration=None, out_dir=STAGING_DIR, use_soundcloud=True, cover_url=None,
+                   use_credit=False):
     """
     Tries each source in priority order, stopping at the first verified download:
       1. exact SoundCloud   2. fuzzy SoundCloud   3. YouTube Music songs (top 5)   4. YouTube videos (top 5)
     If nothing passes, one more try over everything seen with RELAXED_TOLERANCE (clean results only).
+    use_credit: name a YouTube Music download after its official artist credit (see ytmusic_credit).
     Returns (success: bool, source: str | None, reason: str | None, hit_429: bool).
     source is 'SC' or 'YT' on success, None on failure.
     """
@@ -674,7 +692,8 @@ def download_track(track, expected_duration=None, out_dir=STAGING_DIR, use_sound
     print("  → YT Music")
     for c in search_youtube_music(track):
         seen.append(c)
-        if try_candidates([c], track, expected_duration, out_dir, use_cookies=False, cover_url=cover_url):
+        if try_candidates([c], track, expected_duration, out_dir, use_cookies=False, cover_url=cover_url,
+                          use_credit=use_credit):
             return True, "YT", None, ever_429
 
     print("  → YT search")
@@ -690,7 +709,7 @@ def download_track(track, expected_duration=None, out_dir=STAGING_DIR, use_sound
         for c in relaxed:
             print(f"    ✓ {describe(c)}")
             if download_candidate(c, track, expected_duration, out_dir, use_cookies=c["source"] == "sc",
-                                  tolerance=RELAXED_TOLERANCE, cover_url=cover_url):
+                                  tolerance=RELAXED_TOLERANCE, cover_url=cover_url, use_credit=use_credit):
                 return True, "SC" if c["source"] == "sc" else "YT", None, ever_429
 
     return False, None, "no result passed title + length checks", ever_429
@@ -714,8 +733,10 @@ def download_all(tracks, out_dir, archive_file, failed_file, sources_file=None, 
         if i > 1:
             time.sleep(current_delay)
         print(f"[{i}/{len(tracks)}] {track}")
+        # SC tuples have no cover_url: their "artist" is the SC account, so prefer YT Music's real credit
         success, source, reason, hit_429 = download_track(track, expected_duration=duration, out_dir=out_dir,
-                                                          use_soundcloud=use_soundcloud, cover_url=cover_url)
+                                                          use_soundcloud=use_soundcloud, cover_url=cover_url,
+                                                          use_credit=not extra)
 
         if hit_429 and current_delay < TRACK_DELAY_AFTER_429:
             current_delay = TRACK_DELAY_AFTER_429

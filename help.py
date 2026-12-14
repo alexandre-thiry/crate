@@ -67,6 +67,8 @@ SYNC — how downloads work
 
   Output: 320kbps MP3 named "Track Name - Artist.mp3", tagged, with square cover art
   (Spotify's official album cover when the track comes from Spotify, else the source's).
+  SoundCloud playlist tracks are named after the SC account (often a label or reposter),
+  unless they end up coming from YouTube Music: then the official artist credit is used.
 
   Quality
     Every file is 320kbps, but real quality depends on the source.
