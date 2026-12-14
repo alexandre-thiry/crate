@@ -1,24 +1,27 @@
 # Crate
 
-Automatically sync and download your Spotify and SoundCloud playlists as high-quality MP3s, tagged and ready to import into rekordbox. Includes energy analysis, playlist sorting, file renaming, dependency updates, and a built-in quick reference.
+Automatically sync and download your Spotify and SoundCloud playlists — or single tracks from a link — as high-quality MP3s (or the uploader's original WAV when SoundCloud offers it), named, tagged and ready to import into rekordbox. Includes energy analysis, playlist sorting, file renaming, name fixing, dependency updates, and a built-in quick reference.
 
 ---
 
 ## What It Does
 
-Crate is eight tools in one:
+Crate is nine tools in one:
 
 **`sync.py` — Download your music**
 Pulls your master playlists from Spotify and SoundCloud, merges them into one deduplicated list, and downloads every track you don't already have — in the best quality available. Files land in a staging folder, named and tagged correctly, ready for rekordbox.
 
-**`grab.py` — Download any playlist**
-Give it a Spotify or SoundCloud playlist link and it downloads every track into `~/Desktop/Music/Downloaded Playlists/<Spotify|SoundCloud>/<Playlist Name>/`, using the same SoundCloud → YouTube search as sync. Re-running the same link only downloads tracks added since last time.
+**`grab.py` — Download any playlist or track**
+Give it a Spotify or SoundCloud playlist link and it downloads every track into `~/Desktop/Music/Downloaded Playlists/<Spotify|SoundCloud>/<Playlist Name>/`, using the same SoundCloud → YouTube search as sync. Re-running the same link only downloads tracks added since last time. Give it a single track (SoundCloud or Spotify track, YouTube video) and it lands in your staging folder — SoundCloud links are downloaded exactly, with your Go+ login, so you get the best file that exists.
 
 **`analyze.py` — Score your tracks by energy**
 Scans your staging folder and gives every track a composite energy score (0–100) based on three audio characteristics: loudness, brightness, and how percussive it sounds. Already-analyzed tracks are cached so only new tracks are processed on subsequent runs.
 
 **`sort.py` — Sort into playlists**
 Reads the energy scores and automatically moves tracks from staging into `peak`, `warm up`, and `closing` folders based on configurable thresholds.
+
+**`fixname.py` — Fix guessed names**
+When a SoundCloud title doesn't say whether it's "Artist - Track" or "Track - Artist", Crate takes its best guess and lists the track at the end of the run. `crate fixname` swaps or sets those names — file name and tags together.
 
 **`rename.py` — Fix file naming**
 Renames any audio file to the correct `Track Name - Artist.ext` convention by reading its ID3 tags. Useful for tracks added manually outside the pipeline. Dry-run by default.
@@ -136,7 +139,7 @@ Done. 24 downloaded (21 from SC, 3 from YT), 398 skipped, 1 failed.
 
 For every track, Crate tries four strategies in order and stops at the first success:
 
-1. **Exact search on SoundCloud** — best quality (256kbps AAC via SC Go+, encoded to 320kbps MP3)
+1. **Exact search on SoundCloud** — best quality (256kbps AAC via SC Go+, encoded to 320kbps MP3 — or the uploader's original file when they allow downloads)
 2. **Fuzzy search on SoundCloud** — if the exact title isn't found
 3. **YouTube Music songs** — official album audio, checked one result at a time (top 5)
 4. **YouTube video search** — last resort, top 5 results
@@ -147,22 +150,47 @@ Before accepting any result, Crate verifies it actually matches the track you as
 
 | File | What's in it |
 |------|-------------|
-| `~/Desktop/Music/_staging/` | Downloaded MP3s, named `Track Name - Artist.mp3` |
+| `~/Desktop/Music/_staging/` | Downloaded tracks, named `Track Name - Artist.mp3` (or `.wav` for originals) |
 | `archive.txt` | Every successfully downloaded track (used to skip on next run) |
+| `sources.txt` | Where each track came from (SC or YT) |
 | `failed.txt` | Tracks that couldn't be found — `Artist - Title — reason` |
+| `guesses.txt` | Tracks whose name order was guessed, until you fix them (see [Fixing Guessed Names](#fixing-guessed-names)) |
 
 **File naming:** `Track Name - Artist.mp3`
 Example: `Crowd Control - Fisher.mp3`
 
-**ID3 tags written:** Title and Artist — readable by rekordbox on import. Cover art is embedded automatically.
+**Where the name comes from:**
+- **Spotify tracks** — Spotify's artist and title, always clean.
+- **SoundCloud tracks** — the account that uploaded a track is often a label or a reposter, so Crate uses, in order: SoundCloud's own artist field (when it names someone other than the uploader) → an "Artist - Track" title, with the order checked against the uploader's name, edit/remix credits in brackets, and Spotify → the uploader. Tracks that also sit in your Spotify playlist take Spotify's name.
+- **Tracks found on YouTube Music** — the official artist credit.
+
+Benchmarked on 155 SoundCloud tracks from a real library: no swapped names. When the order really can't be told, the track is marked `(name guessed)` and listed at the end of the run.
+
+**Original files:** when a SoundCloud uploader allows downloads, Crate keeps their original file instead of re-encoding: a lossless original is saved as WAV, an original MP3 is kept untouched. Everything else becomes a 320kbps MP3.
+
+**Tags written:** Title and Artist — readable by rekordbox on import. Cover art is embedded automatically. WAVs also get Title and Artist in the WAV "INFO" section, which is the part rekordbox reads (rekordbox doesn't show cover art for WAVs).
 
 ---
 
-## Grabbing Any Playlist
+## Grabbing Any Playlist or Track
 
 ```bash
-venv/bin/python grab.py <spotify or soundcloud playlist link>
+venv/bin/python grab.py <link>
 ```
+
+### A single track
+
+```bash
+venv/bin/python grab.py https://soundcloud.com/artist/track
+```
+
+Works with SoundCloud tracks (including private `…/s-…` links and `on.soundcloud.com` short links), Spotify tracks and YouTube videos. The track lands in `~/Desktop/Music/_staging/` and is logged in `archive.txt`, so a later sync won't download it again.
+
+- **SoundCloud / YouTube links** download exactly that upload. With your Go+ login that means the uploader's original file when they offer it, otherwise the 256k stream — better than downloader sites, which only get the free 160k stream.
+- **Spotify tracks** (and SoundCloud tracks that can't be downloaded because of DRM) are searched SoundCloud → YouTube, like sync.
+- Running the same link again says `already there` instead of downloading twice.
+
+### A playlist
 
 Downloads a playlist that isn't your master playlist (a friend's, a genre outside house, etc.) into `~/Desktop/Music/Downloaded Playlists/<Spotify|SoundCloud>/<Playlist Name>/`. Same search order, verification, 320kbps MP3s, naming and tags as sync. Each folder keeps its own hidden `.crate-archive.txt`, so re-running the link only fetches new tracks, and a `failed.txt` for tracks that couldn't be found. These tracks don't touch `archive.txt` and don't go through analyze or sort.
 
@@ -259,7 +287,7 @@ Both Spotify and SoundCloud playlists are fetched separately. Before downloading
 - If similarity ≥ 90%, it's treated as the same track and skipped
 - If no match found, it's added to the download list
 
-This means if you have a track in both playlists, Crate downloads the SoundCloud version.
+This means if you have a track in both playlists, Crate downloads the SoundCloud version — but names and tags it with Spotify's clean artist, title and cover.
 
 ---
 
@@ -294,6 +322,27 @@ TRACK_DELAY           = 3    # seconds between tracks (normal)
 TRACK_DELAY_AFTER_429 = 10   # seconds between tracks after a rate limit is hit
 SC_RETRY_WAITS        = [10, 30, 60]  # backoff sequence on rate limit errors
 ```
+
+---
+
+## Fixing Guessed Names
+
+At the end of a sync or grab, any guessed names are listed with a number and the commands to fix them:
+
+```
+1 name was guessed from the track's title — if one is backwards, fix it:
+  [4] ANOTR X 54 Ultra vs Peggy Gou (DJ Pops Mashup) - Talk To You x NaNaNa
+
+  crate fixname show                 list guesses not dealt with yet
+  crate fixname 4                    swap title and artist of #4
+  crate fixname 4 "Track - Artist"   set exactly that name on #4
+  crate fixname a                    swap all listed guesses
+  crate fixname ok 4  /  ok a        name is right: remove #4 / all from the list
+```
+
+Numbers stay the same until you deal with them, across runs. A fix renames the file and rewrites its title/artist tags together; it never touches the audio or your rekordbox comments, and never overwrites another file. If you've already moved the track into one of your folders, it's found by name. You can also fix any MP3/WAV directly: `crate fixname <file> ["Track - Artist"]`.
+
+Fix names before importing into rekordbox — otherwise use Auto Relocate and Reload Tag afterwards.
 
 ---
 
@@ -345,7 +394,11 @@ Prints a one-screen overview of every command, then details and a troubleshootin
 crate/
 ├── run.py               # Run full pipeline in one command
 ├── sync.py              # Download script
-├── grab.py              # Download any playlist from a link
+├── grab.py              # Download any playlist or single track from a link
+├── fixname.py           # Swap/set names that sync/grab had to guess
+├── naming.py            # Naming rules for SoundCloud/YouTube uploads
+├── wavtags.py           # WAV title/artist where rekordbox reads them
+├── guesses.py           # The list of guessed names (guesses.txt)
 ├── analyze.py           # Energy analysis — scores tracks, caches results
 ├── sort.py              # Sorts tracks into peak / warm up / closing folders
 ├── rename.py            # Fixes file naming using ID3 tags
@@ -354,13 +407,18 @@ crate/
 ├── requirements.txt     # Python dependencies
 ├── tests/
 │   ├── test_analyze.py  # Unit tests for analyze.py
+│   ├── test_fixname.py  # Unit tests for fixname.py + the guess list
 │   ├── test_grab.py     # Unit tests for grab.py
-│   ├── test_sync.py     # Unit tests for search-result selection
-│   └── test_update.py   # Unit tests for update.py
+│   ├── test_naming.py   # Unit tests for the naming rules
+│   ├── test_sync.py     # Unit tests for search-result selection, naming precedence, originals
+│   ├── test_update.py   # Unit tests for update.py
+│   ├── test_wavtags.py  # Unit tests for WAV INFO tags
+│   └── helpers_wav.py   # Tiny WAV files for the tests
 ├── .env                 # Credentials (never committed)
 ├── soundcloud.cookies   # SC session cookies (never committed)
 ├── archive.txt          # Downloaded track log (never committed)
 ├── failed.txt           # Failed track log (never committed)
+├── guesses.txt          # Guessed names not fixed yet (never committed)
 ├── venv/                # Python virtual environment
 └── README.md
 ```
