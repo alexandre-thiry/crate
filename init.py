@@ -155,9 +155,17 @@ def _yes_no(title, yes):
     return ui.choose(title, ["Yes", "No"], default=0 if yes else 1) == 0
 
 
+def typed_path(text):
+    """A folder typed or dragged onto the terminal: 'quoted' or with escaped spaces (My\\ Music) → the plain path."""
+    text = text.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+        return text[1:-1]
+    return re.sub(r"\\(.)", r"\1", text)
+
+
 def step_music(a):
     while True:
-        path = ui.ask_text("Where is your music folder?", a.get("MUSIC_DIR") or "~/Desktop/Music")
+        path = typed_path(ui.ask_text("Where is your music folder?", a.get("MUSIC_DIR") or "~/Desktop/Music"))
         full = os.path.expanduser(path)
         if os.path.isdir(full):
             break

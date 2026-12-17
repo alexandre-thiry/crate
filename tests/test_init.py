@@ -73,6 +73,19 @@ def test_typed_genres_become_folders(tmp_path):
     assert all((tmp_path / r).is_dir() for r in rels)
 
 
+@pytest.mark.parametrize("typed", ["{}/My\\ Music ", "'{}/My Music'", '"{}/My Music"'])
+def test_a_music_folder_dragged_into_the_terminal_is_understood(tmp_path, monkeypatch, typed):
+    # dragging a folder onto Terminal pastes it with escaped spaces (or quotes): that's the existing folder
+    (tmp_path / "My Music").mkdir()
+    answers = iter([typed.format(tmp_path), "1"])
+    monkeypatch.setattr(init.ui, "interactive", lambda: False)
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    a = {}
+    init.step_music(a)
+    assert a["MUSIC_DIR"] == str(tmp_path / "My Music")
+    assert sorted(os.listdir(tmp_path)) == ["My Music"]  # no stray "My\ Music" folder made
+
+
 def test_the_sheet_falls_back_to_the_text_file_when_google_is_not_connected(monkeypatch, capsys):
     def boom(settings):
         raise ClaudeError("Claude Code: no Google tools")
