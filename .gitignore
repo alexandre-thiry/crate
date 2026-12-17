@@ -16,3 +16,4 @@ sort_overrides.txt
 guesses.txt
 sc_cache.json
 sc_cache.json.tmp
+.superpowers/
