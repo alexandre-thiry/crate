@@ -698,3 +698,74 @@ def test_failed_original_conversion_leaves_nothing_behind(monkeypatch, tmp_path)
     t = Track("U - Song", 100, "soundcloud", sc_uploader="U", sc_title="Song", url="https://soundcloud.com/u/song")
     assert download_candidate({"url": t.url, "title": "Song", "uploader": "U", "source": "sc"}, t, str(tmp_path), True) is None
     assert os.listdir(tmp_path) == []
+
+
+# --- How failures are reported: normal ones grey, real problems red with the reason ---
+
+@pytest.mark.parametrize("message,reason", [
+    ("ERROR: [soundcloud] 1582027615: This video is DRM protected", "locked on SoundCloud (DRM)"),
+    ("ERROR: [youtube] abc123: Video unavailable. This video has been removed", "video unavailable"),
+    ("ERROR: [youtube] abc123: Private video. Sign in if you've been granted access", "private video"),
+    ("ERROR: [youtube] abc123: Sign in to confirm your age.", "age-restricted"),
+    ("ERROR: [youtube] abc123: The uploader has not made this video available in your country",
+     "blocked in your country"),
+])
+def test_normal_failures_are_expected(message, reason):
+    from sync import explain_error
+    assert explain_error(Exception(message)) == (reason, True)
+
+
+@pytest.mark.parametrize("message,shown,hint", [
+    ("ERROR: [soundcloud:search] Unable to download JSON metadata: HTTP Error 404: Not Found",
+     "Unable to download JSON metadata: HTTP Error 404: Not Found", "crate update"),
+    ("ERROR: [youtube] abc123: HTTP Error 403: Forbidden", "HTTP Error 403: Forbidden", "crate update"),
+    ("ERROR: unable to download video data: HTTP Error 429: Too Many Requests", "HTTP Error 429", "VPN"),
+    ("ERROR: Postprocessing: ffprobe and ffmpeg not found", "ffprobe and ffmpeg not found", None),
+    ("ERROR: [soundcloud] x/y: Unable to download JSON metadata: HTTP Error 404: Not Found "
+     "(caused by <HTTPError 404: Not Found>)", "HTTP Error 404: Not Found — try crate update", "crate update"),
+])
+def test_real_errors_keep_their_text_and_a_fix(message, shown, hint):
+    from sync import explain_error
+    reason, expected = explain_error(Exception(message))
+    assert not expected and shown in reason and not reason.startswith("ERROR")
+    assert (hint in reason) if hint else "—" not in reason
+
+
+def test_unexpected_error_without_text_still_says_something():
+    from sync import explain_error
+    assert explain_error(TimeoutError()) == ("TimeoutError", False)
+
+
+def _run_download_track(monkeypatch, sc_error):
+    import sync
+    sc_queries = []
+
+    def fake_sc(query):
+        sc_queries.append(query)
+        return [], False, sc_error
+    monkeypatch.setattr(sync, "search_soundcloud", fake_sc)
+    monkeypatch.setattr(sync, "search_youtube_music", lambda q: iter([]))
+    monkeypatch.setattr(sync, "search_youtube", lambda q: [])
+    result = sync.download_track(sync.Track("Hayden James - We Could Be Love", 204, "spotify"))
+    assert not result.success
+    return sc_queries
+
+
+def test_drm_locked_skips_the_second_soundcloud_search(monkeypatch, capsys):
+    queries = _run_download_track(monkeypatch, Exception("ERROR: [soundcloud] 1: This video is DRM protected"))
+    out = capsys.readouterr().out
+    assert len(queries) == 1
+    assert "locked on SoundCloud (DRM) — getting it from YouTube" in out and "ERROR" not in out
+
+
+def test_real_soundcloud_error_still_tries_both_searches_and_says_why(monkeypatch, capsys):
+    queries = _run_download_track(monkeypatch, Exception("ERROR: [soundcloud:search] x: HTTP Error 404: Not Found"))
+    out = capsys.readouterr().out
+    assert len(queries) == 2
+    assert out.count("SoundCloud search failed: HTTP Error 404: Not Found — try crate update") == 2
+
+
+def test_colours_only_on_a_terminal():
+    import sync
+    assert sync.red("x") == "x"  # pytest output isn't a terminal
+    assert sync.paint("31", "x", on=True) == "\033[31mx\033[0m"

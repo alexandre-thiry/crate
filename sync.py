@@ -55,6 +55,77 @@ TRACK_DELAY_AFTER_429 = 10  # seconds between tracks after a 429 has been hit
 SC_RETRY_WAITS      = [10, 30, 60]  # exponential backoff for SC 429 retries
 
 
+# --- Output ---
+COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+
+
+def paint(code, text, on=None):
+    """ANSI colour, only when printing to a terminal (logs and pipes stay plain)."""
+    return f"\033[{code}m{text}\033[0m" if (COLOR if on is None else on) else text
+
+
+def grey(text):   # normal skips: rejected results, DRM-locked uploads
+    return paint("90", text)
+
+
+def green(text):  # what got downloaded
+    return paint("32", text)
+
+
+def red(text):    # real problems: a track that failed, a broken search, a tool error
+    return paint("31", text)
+
+
+class _Silent:
+    """yt-dlp logger that drops its own messages ("ERROR: [soundcloud] 123: …"): crate prints its own line."""
+    def debug(self, msg): pass
+    def warning(self, msg): pass
+    def error(self, msg): pass
+
+
+YTDLP_QUIET = {"quiet": True, "no_warnings": True, "logger": _Silent()}
+
+# yt-dlp error text → short reason. These are normal (crate moves on to the next result), shown grey.
+EXPECTED_ERRORS = [
+    ("drm protected", "locked on SoundCloud (DRM)"),
+    ("private video", "private video"),
+    ("video unavailable", "video unavailable"),
+    ("confirm your age", "age-restricted"),
+    ("available in your country", "blocked in your country"),
+]
+# Real errors keep yt-dlp's text; these get a fix added.
+ERROR_FIXES = [
+    ("http error 403", "try crate update"),
+    ("http error 404", "try crate update"),
+    ("http error 429", "rate limited: VPN or wait 30–60 min"),
+]
+
+
+def explain_error(e):
+    """(short reason, expected) for a failed yt-dlp call. expected = a normal skip (DRM, removed video…);
+    otherwise it's a real problem, shown with yt-dlp's own text (minus its "ERROR: [site] id:" prefix)."""
+    text = str(e).strip()
+    low = text.lower()
+    for marker, reason in EXPECTED_ERRORS:
+        if marker in low:
+            return reason, True
+    lines = text.splitlines()
+    short = re.sub(r"^ERROR:\s*", "", lines[0]) if lines else ""
+    short = re.sub(r"^\[[^\]]+\]\s*(\S+:\s+)?", "", short)
+    short = re.sub(r"\s*\(caused by .*\)$", "", short) or type(e).__name__
+    fix = next((fix for marker, fix in ERROR_FIXES if marker in low), None)
+    return (f"{short} — {fix}" if fix else short), False
+
+
+def report_error(e, what, label=None):
+    """One indented ✗ line for a failed yt-dlp call: grey when it's normal, red when something's wrong."""
+    reason, expected = explain_error(e)
+    if expected:
+        print(grey(f"    ✗ {label} — {reason}" if label else f"    ✗ {reason}"))
+    else:
+        print(red(f"    ✗ {what} failed: {reason}"))
+
+
 @dataclass
 class Track:
     """One track to download. `key` is the archive/sources/failed line and never changes format:
@@ -140,12 +211,12 @@ def fetch_spotify_tracks(config, playlist_id):
         sp = get_spotify(config)
         results = sp.playlist_tracks(playlist_id)
     except Exception as e:
-        print(f"  ERROR: Spotify failed: {e}")
-        print("  Stopping so Spotify tracks aren't silently skipped. See: crate help")
+        print(red(f"  ERROR: Spotify failed: {e}"))
+        print(red("  Stopping so Spotify tracks aren't silently skipped. See: crate help"))
         sys.exit(1)
 
     if not results:
-        print("  ERROR: playlist_tracks returned None")
+        print(red("  ERROR: playlist_tracks returned None"))
         sys.exit(1)
 
     print(f"  total tracks reported by Spotify: {results.get('total', 'unknown')}")
@@ -189,9 +260,8 @@ def fetch_soundcloud_tracks(url, cache_file=SC_CACHE_FILE):
     print(f"  URL: {url}")
 
     flat_opts = {
+        **YTDLP_QUIET,
         "extract_flat": True,
-        "quiet": True,
-        "no_warnings": True,
         "cookiefile": COOKIES_FILE,
     }
 
@@ -201,15 +271,15 @@ def fetch_soundcloud_tracks(url, cache_file=SC_CACHE_FILE):
         try:
             info = ydl.extract_info(url, download=False)
         except Exception as e:
-            print(f"  ERROR fetching SoundCloud playlist: {e}")
+            print(red(f"  ERROR fetching SoundCloud playlist: {explain_error(e)[0]}"))
             return []
 
         if not info:
-            print("  ERROR: yt-dlp returned no info for the SoundCloud URL")
+            print(red("  ERROR: yt-dlp returned no info for the SoundCloud URL"))
             return []
 
         if "entries" not in info:
-            print(f"  ERROR: no 'entries' in response. Keys: {list(info.keys())}")
+            print(red(f"  ERROR: no 'entries' in response. Keys: {list(info.keys())}"))
             return []
 
         for entry in info["entries"]:
@@ -226,8 +296,7 @@ def fetch_soundcloud_tracks(url, cache_file=SC_CACHE_FILE):
 
     # Step 2: Look up each new track individually to get full title + uploader + duration
     meta_opts = {
-        "quiet": True,
-        "no_warnings": True,
+        **YTDLP_QUIET,
         "cookiefile": COOKIES_FILE,
         # DRM-protected tracks have no downloadable formats, but their metadata is still needed
         # so download_track() can fall back to YouTube — without this they're silently dropped
@@ -247,14 +316,14 @@ def fetch_soundcloud_tracks(url, cache_file=SC_CACHE_FILE):
                         print(f"  rate limited, retrying in {wait}s...")
                         time.sleep(wait)
                     else:
-                        print(f"  WARNING: could not resolve {track_url}: {e}")
+                        print(red(f"  ✗ couldn't look up {track_url}: {explain_error(e)[0]} — retried next run"))
                         break
             if not track_info:
                 continue
 
             meta = sc_cache_entry(track_info)
             if not meta:
-                print(f"  WARNING: no title for {track_url}, skipping")
+                print(red(f"  ✗ no title for {track_url}, skipping"))
                 continue
             cache[track_id] = meta
             save_sc_cache(cache, cache_file)  # after each track, so Ctrl+C keeps what's done
@@ -408,7 +477,7 @@ def write_tags(filepath, artist, title, comment=None):
         if is_wav(filepath):
             write_info(filepath, {"INAM": title, "IART": artist})
     except Exception as e:
-        print(f"  WARNING: could not write tags: {e}")
+        print(red(f"  WARNING: could not write tags: {e}"))
 
 
 def set_title_artist(path, artist, title):
@@ -622,8 +691,9 @@ def ytmusic_credit(candidate):
 
 def search_soundcloud(query):
     """Top SoundCloud result for query as a candidate list (with Go+ cookies, backoff on 429).
-    Returns (candidates, hit_429)."""
-    opts = {"quiet": True, "no_warnings": True, "cookiefile": COOKIES_FILE}
+    Returns (candidates, hit_429, error): error is the exception when the search failed (DRM-locked top
+    result, outdated yt-dlp…), else None."""
+    opts = {**YTDLP_QUIET, "cookiefile": COOKIES_FILE}
     hit_429 = False
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = None
@@ -634,12 +704,12 @@ def search_soundcloud(query):
             except Exception as e:
                 if "429" in str(e) and wait is not None:
                     hit_429 = True
-                    print(f"\n  SC rate limited, waiting {wait}s...", end=" ", flush=True)
+                    print(f"    SC rate limited, waiting {wait}s...", flush=True)
                     time.sleep(wait)
                 else:
-                    return [], hit_429
+                    return [], hit_429, e
         if not info:
-            return [], hit_429
+            return [], hit_429, None
         entries = [e for e in info.get("entries", [info]) if e]
         candidates = []
         for e in entries[:1]:
@@ -650,16 +720,17 @@ def search_soundcloud(query):
                 except Exception:
                     continue
             candidates.append(_to_candidate(e, "sc"))
-    return candidates, hit_429
+    return candidates, hit_429, None
 
 
 def search_youtube(track):
     """Top SEARCH_RESULTS YouTube video results — flat search already includes title, channel and length."""
-    opts = {"quiet": True, "no_warnings": True, "extract_flat": True}
+    opts = {**YTDLP_QUIET, "extract_flat": True}
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(f"ytsearch{SEARCH_RESULTS}:{track}", download=False)
-    except Exception:
+    except Exception as e:
+        report_error(e, "YouTube search")
         return []
     return [_to_candidate(e, "yt") for e in (info or {}).get("entries") or [] if e]
 
@@ -668,11 +739,12 @@ def search_youtube_music(track):
     """Yields YouTube Music 'Songs' results one at a time. The flat search has no lengths,
     so each result is resolved individually (~2s) — the caller stops at the first that works."""
     url = "https://music.youtube.com/search?q=" + quote(track.replace(" - ", " ")) + "#songs"
-    opts = {"quiet": True, "no_warnings": True}
+    opts = YTDLP_QUIET
     try:
         with yt_dlp.YoutubeDL({**opts, "extract_flat": True, "playlistend": SEARCH_RESULTS}) as ydl:
             info = ydl.extract_info(url, download=False)
-    except Exception:
+    except Exception as err:
+        report_error(err, "YouTube Music search")
         return
     with yt_dlp.YoutubeDL(opts) as ydl:
         for e in ((info or {}).get("entries") or [])[:SEARCH_RESULTS]:
@@ -680,7 +752,8 @@ def search_youtube_music(track):
                 continue
             try:
                 yield _to_candidate(ydl.extract_info(e["url"], download=False), "ytmusic")
-            except Exception:
+            except Exception as err:
+                report_error(err, "YouTube Music lookup", label=e.get("title"))
                 continue
 
 
@@ -700,7 +773,7 @@ def embed_cover(filepath, cover_url):
         save()
         return True
     except Exception as e:
-        print(f"    WARNING: could not embed the cover art, keeping the original artwork: {e}")
+        print(red(f"    WARNING: could not embed the cover art, keeping the original artwork: {e}"))
         return False
 
 
@@ -813,13 +886,14 @@ def download_candidate(candidate, track, out_dir, use_cookies, tolerance=DURATIO
     track.cover_url (Spotify album art) replaces the YouTube/SC thumbnail.
     Returns Saved, or None; an existing file with the same name is left alone and reported as "already there".
     """
-    base_opts = {"quiet": True, "no_warnings": True, "format": "bestaudio/best", "noplaylist": True}
+    base_opts = {**YTDLP_QUIET, "format": "bestaudio/best", "noplaylist": True}
     if use_cookies:
         base_opts["cookiefile"] = COOKIES_FILE
     with yt_dlp.YoutubeDL(base_opts) as ydl:
         try:
             info = ydl.extract_info(candidate["url"], download=False)
-        except Exception:
+        except Exception as e:
+            report_error(e, "download")
             return None
 
     kind = original_kind(info)
@@ -837,7 +911,8 @@ def download_candidate(candidate, track, out_dir, use_cookies, tolerance=DURATIO
     with yt_dlp.YoutubeDL(opts) as ydl:
         try:
             info = ydl.process_ie_result(info, download=True)
-        except Exception:
+        except Exception as e:
+            report_error(e, "download")
             return None
 
     src_ext = (info.get("ext") or "").lower()
@@ -848,7 +923,7 @@ def download_candidate(candidate, track, out_dir, use_cookies, tolerance=DURATIO
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", source_file, "-c:a", "pcm_s24le", output],
                            check=True, capture_output=True)
         except Exception:
-            print("    ✗ couldn't convert the original to WAV — skipped")
+            print(red("    ✗ couldn't convert the original to WAV — skipped"))
             for leftover in (source_file, output):
                 if os.path.exists(leftover):
                     os.remove(leftover)
@@ -867,7 +942,7 @@ def download_candidate(candidate, track, out_dir, use_cookies, tolerance=DURATIO
     if track.duration is not None:
         actual = audio_length(output)
         if abs(actual - track.duration) > tolerance:
-            print(f"    ✗ downloaded file is {actual - track.duration:+.0f}s off — deleted")
+            print(grey(f"    ✗ downloaded file is {actual - track.duration:+.0f}s off — deleted"))
             os.remove(output)
             return None
 
@@ -889,9 +964,9 @@ def try_candidates(candidates, track, query, out_dir, use_cookies):
     Falls through to the next passing candidate if a download fails its length check."""
     passing, rejected = pick_candidates(candidates, query, track.duration)
     for c, reason in rejected:
-        print(f"    ✗ {describe(c)} — {reason}")
+        print(grey(f"    ✗ {describe(c)} — {reason}"))
     for c in passing:
-        print(f"    ✓ {describe(c)}")
+        print(green(f"    ✓ {describe(c)}"))
         saved = download_candidate(c, track, out_dir, use_cookies)
         if saved:
             return saved
@@ -922,8 +997,14 @@ def download_track(track, out_dir=STAGING_DIR, use_soundcloud=True):
     if use_soundcloud:
         for query, label in [(f'scsearch1:"{sc_query}"', "exact SC"), (f"scsearch1:{sc_query}", "fuzzy SC")]:
             print(f"  → {label}")
-            candidates, hit_429 = search_soundcloud(query)
+            candidates, hit_429, error = search_soundcloud(query)
             ever_429 = ever_429 or hit_429
+            if error and explain_error(error)[1]:
+                # Locked top result: the fuzzy search finds the same upload, so go straight to YouTube
+                print(grey(f"    ✗ {explain_error(error)[0]} — getting it from YouTube"))
+                break
+            if error:
+                report_error(error, "SoundCloud search")
             seen += candidates
             saved = try_candidates(candidates, track, sc_query, out_dir, use_cookies=True)
             if saved:
@@ -949,7 +1030,7 @@ def download_track(track, out_dir=STAGING_DIR, use_soundcloud=True):
         if relaxed:
             print(f"  → second try (±{RELAXED_TOLERANCE}s, clean results only)")
         for c in relaxed:
-            print(f"    ✓ {describe(c)}")
+            print(green(f"    ✓ {describe(c)}"))
             saved = download_candidate(c, track, out_dir, use_cookies=c["source"] == "sc", tolerance=RELAXED_TOLERANCE)
             if saved:
                 return DownloadResult(True, "SC" if c["source"] == "sc" else "YT", None, ever_429, saved)
@@ -987,8 +1068,8 @@ def download_all(tracks, out_dir, archive_file, failed_file, sources_file=None, 
 
         if success:
             saved = result.saved
-            print(f"    saved: {os.path.basename(saved.path)} ({saved.quality})"
-                  + ("   (name guessed)" if saved.guessed else ""))
+            print(green(f"    saved: {os.path.basename(saved.path)} ({saved.quality})"
+                        + ("   (name guessed)" if saved.guessed else "")))
             if saved.guessed:
                 guessed += guesses.add([saved.path])
             if track not in archived:
@@ -1007,6 +1088,7 @@ def download_all(tracks, out_dir, archive_file, failed_file, sources_file=None, 
             else:
                 yt_count += 1
         else:
+            print(red(f"    ✗ failed: {reason} — logged in {os.path.basename(failed_file)}"))
             if track not in failed:
                 with open(failed_file, "a", encoding="utf-8") as f:
                     f.write(f"{track} — {reason}\n")

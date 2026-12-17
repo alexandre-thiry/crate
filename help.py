@@ -69,8 +69,11 @@ SYNC — how downloads work
   Music videos (official video / video oficial / clip officiel / VEVO channels) are
   always rejected — lyric videos and official audio are fine.
   If nothing passes, one more try allows ±10s for clean results (no video/live).
-  Rejected results are printed with the reason. Official audio is preferred over
-  lyric videos. The downloaded file's length is re-checked; if off, it's deleted.
+  Rejected results are printed in grey with the reason; ✓ and "saved" are green.
+  Red means a real problem: a track that failed, or a search/download error
+  (with the fix when crate knows it, e.g. "try crate update").
+  Official audio is preferred over lyric videos.
+  The downloaded file's length is re-checked; if off, it's deleted.
   The comment tag records the source URL and original quality.
 
   Output: "Track Name - Artist.mp3" (320kbps), tagged, with square cover art
@@ -95,7 +98,8 @@ SYNC — how downloads work
 
   DRM-protected tracks
     Many label releases on SoundCloud are DRM protected and can't be downloaded
-    ("This video is DRM protected"). Sync falls back to YouTube automatically.
+    ("locked on SoundCloud (DRM)", in grey). Sync skips the second SoundCloud search
+    and gets the track from YouTube.
     Other options: buy the track, or stream it in rekordbox via SoundCloud Go+.
 
   Rate limiting (HTTP 429)
@@ -194,7 +198,7 @@ TROUBLESHOOTING
                                               the browser — click Agree. If it
                                               still fails: rm .cache in crate/
   "429 Too Many Requests" / "rate limited"  → VPN or wait 30–60 min, rerun
-  "This video is DRM protected"             → normal, falls back to YouTube
+  "locked on SoundCloud (DRM)"              → normal, crate gets it from YouTube
   .webp / .jpg / .part files in _staging/   → leftovers from failed downloads;
                                               delete them and rerun crate sync
   SC download sounds dull / low quality     → uploader's file was low bitrate;

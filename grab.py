@@ -25,9 +25,9 @@ import yt_dlp
 import guesses
 
 from sync import (
-    ARCHIVE_FILE, COOKIES_FILE, FAILED_FILE, SOURCES_FILE, STAGING_DIR, Track, download_all,
-    fetch_soundcloud_tracks, fetch_spotify_tracks, get_spotify, load_archive, load_config, sanitize_filename,
-    sc_track_from_info, spotify_track_record,
+    ARCHIVE_FILE, COOKIES_FILE, FAILED_FILE, SOURCES_FILE, STAGING_DIR, YTDLP_QUIET, Track, download_all,
+    explain_error, fetch_soundcloud_tracks, fetch_spotify_tracks, get_spotify, load_archive, load_config, red,
+    sanitize_filename, sc_track_from_info, spotify_track_record,
 )
 
 GRAB_DIR = os.path.expanduser("~/Desktop/Music/Downloaded Playlists")
@@ -84,7 +84,7 @@ def single_track(source, ref, config):
     """Track for a single-track link, with `url` set when that exact upload can be downloaded."""
     if source == "spotify":
         return spotify_track_record(get_spotify(config).track(ref))
-    opts = {"quiet": True, "no_warnings": True, "noplaylist": True}  # watch?v=…&list=… → just the video
+    opts = {**YTDLP_QUIET, "noplaylist": True}  # watch?v=…&list=… → just the video
     if source == "soundcloud":
         opts.update(cookiefile=COOKIES_FILE, ignore_no_formats_error=True)  # DRM: metadata only → search
     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -104,17 +104,17 @@ def grab_track(source, ref, no_sc):
     try:
         track = single_track(source, ref, config)
     except Exception as e:
-        print(f"ERROR: couldn't read that link: {e}")
+        print(red(f"ERROR: couldn't read that link: {explain_error(e)[0]}"))
         sys.exit(1)
     if not track:
-        print("ERROR: couldn't read that link.")
+        print(red("ERROR: couldn't read that link."))
         sys.exit(1)
     os.makedirs(STAGING_DIR, exist_ok=True)
     print(f"Track:  {track.key}")
     print(f"Folder: {STAGING_DIR}\n")
     downloaded, _, _, failed_count, guessed = download_all(
         [track], STAGING_DIR, ARCHIVE_FILE, FAILED_FILE, SOURCES_FILE, use_soundcloud=not no_sc)
-    print("\nDone." if downloaded else f"\nFailed — see {FAILED_FILE}")
+    print("\nDone." if downloaded else red(f"\nFailed — see {FAILED_FILE}"))
     if guessed:
         print("\n" + guesses.report(guessed))
 
@@ -144,18 +144,18 @@ def spotify_playlist_name(config, playlist_id):
     try:
         return get_spotify(config).playlist(playlist_id, fields="name")["name"]
     except Exception as e:
-        print(f"ERROR: could not open Spotify playlist: {e}")
-        print("  Only your own, followed, or public playlists can be read.")
+        print(red(f"ERROR: could not open Spotify playlist: {e}"))
+        print(red("  Only your own, followed, or public playlists can be read."))
         sys.exit(1)
 
 
 def soundcloud_playlist_name(url):
-    opts = {"extract_flat": True, "quiet": True, "no_warnings": True, "cookiefile": COOKIES_FILE}
+    opts = {**YTDLP_QUIET, "extract_flat": True, "cookiefile": COOKIES_FILE}
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             return ydl.extract_info(url, download=False).get("title") or ""
     except Exception as e:
-        print(f"ERROR: could not open SoundCloud playlist: {e}")
+        print(red(f"ERROR: could not open SoundCloud playlist: {explain_error(e)[0]}"))
         sys.exit(1)
 
 
@@ -168,17 +168,17 @@ def main():
 
     link = parse_link(raw_link)
     if not link:
-        print("ERROR: not a Spotify/SoundCloud playlist or track, or a YouTube video link.")
+        print(red("ERROR: not a Spotify/SoundCloud playlist or track, or a YouTube video link."))
         sys.exit(1)
     kind, ref, shape = link
     if shape == "unknown":
         try:
             link = resolve_short_link(ref)
         except Exception as e:
-            print(f"ERROR: couldn't read that link: {e}")
+            print(red(f"ERROR: couldn't read that link: {explain_error(e)[0]}"))
             sys.exit(1)
         if not link or link[2] == "unknown":
-            print("ERROR: that short link doesn't lead to a playlist or a track.")
+            print(red("ERROR: that short link doesn't lead to a playlist or a track."))
             sys.exit(1)
         kind, ref, shape = link
     if shape == "track":
@@ -193,7 +193,7 @@ def main():
 
     out_dir = playlist_dir(kind, playlist_name)
     if not out_dir:
-        print(f"ERROR: can't use playlist name {playlist_name!r} as a folder. Rename the playlist and retry.")
+        print(red(f"ERROR: can't use playlist name {playlist_name!r} as a folder. Rename the playlist and retry."))
         sys.exit(1)
 
     archive_file = os.path.join(out_dir, ARCHIVE_NAME)
