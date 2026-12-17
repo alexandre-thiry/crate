@@ -5,6 +5,7 @@ Fetches tracks from Spotify and SoundCloud playlists, deduplicates,
 and downloads new tracks to ~/Desktop/Music/_staging/
 """
 
+import json
 import os
 import re
 import subprocess
@@ -37,6 +38,7 @@ FAILED_FILE = os.path.join(PROJECT_DIR, "failed.txt")
 SOURCES_FILE = os.path.join(PROJECT_DIR, "sources.txt")
 COOKIES_FILE = os.path.join(PROJECT_DIR, "soundcloud.cookies")
 SPOTIFY_CACHE = os.path.join(PROJECT_DIR, ".cache")
+SC_CACHE_FILE = os.path.join(PROJECT_DIR, "sc_cache.json")  # SoundCloud track ID → title/uploader/length/artists
 
 # --- Thresholds ---
 DEDUP_THRESHOLD    = 90   # min similarity to treat two tracks as duplicates
@@ -181,7 +183,9 @@ def spotify_track_record(track):
                  cover_url=spotify_cover(track), spotify_name=key)
 
 
-def fetch_soundcloud_tracks(url):
+def fetch_soundcloud_tracks(url, cache_file=SC_CACHE_FILE):
+    """The playlist's tracks, in playlist order. Only tracks missing from the cache are looked up one by one:
+    the playlist itself gives just IDs + links, and title/uploader/length never change for an ID."""
     print(f"  URL: {url}")
 
     flat_opts = {
@@ -191,8 +195,8 @@ def fetch_soundcloud_tracks(url):
         "cookiefile": COOKIES_FILE,
     }
 
-    # Step 1: Get the list of track URLs from the playlist (flat, no full extraction)
-    track_urls = []
+    # Step 1: Get the list of track IDs + URLs from the playlist (flat, one quick request)
+    entries = []
     with yt_dlp.YoutubeDL(flat_opts) as ydl:
         try:
             info = ydl.extract_info(url, download=False)
@@ -213,11 +217,14 @@ def fetch_soundcloud_tracks(url):
                 continue
             entry_url = entry.get("url") or entry.get("webpage_url")
             if entry_url:
-                track_urls.append(entry_url)
+                entries.append((str(entry.get("id") or entry_url), entry_url))
 
-    print(f"  {len(track_urls)} track URLs found, resolving metadata...")
+    cache = load_sc_cache(cache_file)
+    new = [(track_id, track_url) for track_id, track_url in entries if track_id not in cache]
+    print(f"  {len(entries)} tracks: {len(entries) - len(new)} known, {len(new)} new"
+          + (" — looking them up..." if new else ""))
 
-    # Step 2: Resolve each URL individually to get full title + uploader + duration
+    # Step 2: Look up each new track individually to get full title + uploader + duration
     meta_opts = {
         "quiet": True,
         "no_warnings": True,
@@ -227,9 +234,8 @@ def fetch_soundcloud_tracks(url):
         "ignore_no_formats_error": True,
     }
 
-    tracks = []
     with yt_dlp.YoutubeDL(meta_opts) as ydl:
-        for i, track_url in enumerate(track_urls, 1):
+        for i, (track_id, track_url) in enumerate(new, 1):
             track_info = None
             for attempt in range(3):
                 try:
@@ -246,14 +252,45 @@ def fetch_soundcloud_tracks(url):
             if not track_info:
                 continue
 
-            track = sc_track_from_info(track_info)
-            if not track:
+            meta = sc_cache_entry(track_info)
+            if not meta:
                 print(f"  WARNING: no title for {track_url}, skipping")
                 continue
-            tracks.append(track)
-            print(f"  [{i}/{len(track_urls)}] {track.key}")
+            cache[track_id] = meta
+            save_sc_cache(cache, cache_file)  # after each track, so Ctrl+C keeps what's done
+            print(f"  [{i}/{len(new)}] {sc_track_from_info(meta).key}")
 
-    return tracks
+    return sc_tracks_from_cache([track_id for track_id, _ in entries], cache)
+
+
+def load_sc_cache(path=SC_CACHE_FILE):
+    """SoundCloud track ID → {uploader, title, duration, artists}. Missing or unreadable file = empty cache."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return cache if isinstance(cache, dict) else {}
+
+
+def save_sc_cache(cache, path=SC_CACHE_FILE):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cache, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)  # never leaves a half-written cache
+
+
+def sc_cache_entry(info):
+    """The part of yt-dlp's SoundCloud metadata that sc_track_from_info() reads; None without a title."""
+    if not info.get("title"):
+        return None
+    return {"uploader": info.get("uploader") or info.get("channel") or "", "title": info["title"],
+            "duration": info.get("duration"), "artists": list(info.get("artists") or [])}
+
+
+def sc_tracks_from_cache(track_ids, cache):
+    """Tracks for these IDs in this order; IDs not in the cache (lookup failed) are left out."""
+    return [sc_track_from_info(cache[track_id]) for track_id in track_ids if track_id in cache]
 
 
 def sc_track_from_info(info):

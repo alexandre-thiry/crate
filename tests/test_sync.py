@@ -252,6 +252,69 @@ def test_sc_track_key_matches_old_format():
     assert sc_track_from_info({"uploader": "", "title": "Solo"}).key == "Solo"
 
 
+SC_INFO = {"id": "1", "uploader": "Defected Records", "title": "Solardo - Forever", "duration": 300.5,
+           "artists": ["Solardo"], "formats": [{"url": "x"}], "description": "long text"}
+
+
+def test_sc_cache_entry_rebuilds_the_same_track():
+    from sync import sc_cache_entry, sc_track_from_info
+    assert sc_track_from_info(sc_cache_entry(SC_INFO)) == sc_track_from_info(SC_INFO)
+    assert sc_cache_entry({"channel": "Label", "title": "T"})["uploader"] == "Label"
+
+
+def test_sc_cache_entry_needs_a_title():
+    from sync import sc_cache_entry
+    assert sc_cache_entry({"uploader": "Someone", "title": ""}) is None
+
+
+def test_sc_tracks_from_cache_keeps_playlist_order_and_skips_unknown():
+    from sync import sc_tracks_from_cache
+    cache = {"1": {"uploader": "A", "title": "One", "duration": 200, "artists": []},
+             "2": {"uploader": "B", "title": "Two", "duration": 210, "artists": ["B"]}}
+    tracks = sc_tracks_from_cache(["2", "3", "1"], cache)
+    assert [t.key for t in tracks] == ["B - Two", "A - One"]
+
+
+def test_sc_cache_round_trip_and_bad_files(tmp_path):
+    from sync import load_sc_cache, save_sc_cache
+    path = str(tmp_path / "sc_cache.json")
+    assert load_sc_cache(path) == {}
+    save_sc_cache({"1": {"uploader": "Ä", "title": "T", "duration": 1, "artists": []}}, path)
+    assert load_sc_cache(path)["1"]["uploader"] == "Ä"
+    (tmp_path / "sc_cache.json").write_text("not json{")
+    assert load_sc_cache(path) == {}
+    (tmp_path / "sc_cache.json").write_text("[]")
+    assert load_sc_cache(path) == {}
+
+
+def test_fetch_soundcloud_only_looks_up_new_tracks(tmp_path, monkeypatch):
+    import sync
+    path = str(tmp_path / "sc_cache.json")
+    sync.save_sc_cache({"1": {"uploader": "A", "title": "One", "duration": 200, "artists": []}}, path)
+    looked_up = []
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.flat = opts.get("extract_flat")
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def extract_info(self, url, download=False):
+            if self.flat:
+                return {"entries": [{"id": "1", "url": "u1"}, {"id": "2", "url": "u2"}, {"id": "3", "url": "u3"}]}
+            looked_up.append(url)
+            if url == "u3":
+                raise Exception("HTTP Error 404")
+            return {"uploader": "B", "title": "Two", "duration": 210}
+
+    monkeypatch.setattr(sync.yt_dlp, "YoutubeDL", FakeYDL)
+    tracks = sync.fetch_soundcloud_tracks("playlist", cache_file=path)
+    assert looked_up == ["u2", "u3"]
+    assert [t.key for t in tracks] == ["A - One", "B - Two"]
+    assert set(sync.load_sc_cache(path)) == {"1", "2"}  # the failed one is retried next run
+
+
 def test_dedup_both_playlists_keeps_sc_key_and_takes_spotify_name():
     from sync import Track, deduplicate_tracks
     sc = [Track("Solardo - Forever", 300, "soundcloud")]

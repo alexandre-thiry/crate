@@ -110,6 +110,9 @@ SYNC — how downloads work
     archive.txt   tracks downloaded — skipped on future runs
     failed.txt    tracks that failed all 4 strategies + reason (retried every run)
     sources.txt   where each track came from (SC or YT)
+    sc_cache.json SoundCloud tracks already looked up (title, uploader, length),
+                  so sync only looks up tracks newly added to the playlist.
+                  Safe to delete — the next run looks everything up again.
 
   Failed tracks are never archived, so they're retried automatically next run.
   To force a re-download, delete the MP3 and remove its line from archive.txt.
