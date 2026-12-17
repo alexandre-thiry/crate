@@ -98,10 +98,21 @@ def _summary(rows):
     return ", ".join(parts)
 
 
+def _staging_missing(settings):
+    """A missing staging folder (music drive unplugged, folder moved) would look like "everything left staging"
+    and empty the review list: stop instead."""
+    if os.path.isdir(settings.staging_dir):
+        return False
+    print(red(f"Can't find the staging folder {settings.staging_dir} (is the drive connected?). Nothing changed."))
+    return True
+
+
 def suggest_flow(mode, settings):
     if mode not in MODES:
         print("Sorting is off. Turn it on with: crate init")
         return 0
+    if _staging_missing(settings):
+        return 1
     if mode == "genre":
         if not claude_cli.available():
             print(red(f"Claude Code isn't installed, and genre sorting needs it: {claude_cli.INSTALL_HINT}"))
@@ -167,6 +178,8 @@ def _destination(target, folders):
 
 
 def apply_flow(settings):
+    if _staging_missing(settings):
+        return 1
     try:
         rows = load_rows(settings)
     except claude_cli.ClaudeError as e:

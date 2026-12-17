@@ -139,6 +139,18 @@ def test_apply_files_ticked_rows_and_keeps_the_rest(lib, capsys):
     assert "Filed 2" in out and "2 need a look" in out
 
 
+def test_a_missing_staging_folder_never_empties_the_review_list(lib, monkeypatch, capsys):
+    # music on an external drive that isn't plugged in: staging "looks empty", but nothing was filed
+    rows = [Row("A.m4a", "House/Tech House", "high", "Beatport", ok=True), Row("B.m4a", "peak", "", "energy 80")]
+    review.write_file(review.REVIEW_FILE, rows)
+    unplugged = _settings(lib, MUSIC_DIR=str(lib / "unplugged drive"))
+    monkeypatch.setattr(sort.energy, "suggest", lambda names, settings, progress=print: [])
+    assert sort.apply_flow(unplugged) == 1
+    assert sort.suggest_flow("energy", unplugged) == 1
+    assert review.read_file(review.REVIEW_FILE) == rows
+    assert "unplugged drive" in capsys.readouterr().out
+
+
 def test_apply_in_sheet_mode_reads_and_writes_the_sheet(lib, monkeypatch):
     saved = []
     monkeypatch.setattr(sort.sheet, "read", lambda s: [Row("A.m4a", "House/Tech House", ok=True),
