@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
 Crate — update.py
-Checks the dependencies in requirements.txt against the latest versions on PyPI.
+Checks the dependencies in requirements.txt (and requirements-energy.txt, when energy mode's librosa
+is installed) against the latest versions on PyPI.
 
   - yt-dlp is upgraded automatically (it breaks every few months as YouTube and
     SoundCloud change), then smoke-tested. If the test fails you're asked whether
     to roll back.
   - Every other package is shown and you're asked before upgrading it.
-  - requirements.txt is rewritten to match whatever got installed.
+  - The requirement files are rewritten to match whatever got installed.
 
 Usage:
   venv/bin/python update.py
@@ -23,6 +24,7 @@ from importlib import metadata
 
 PROJECT_DIR  = os.path.dirname(os.path.abspath(__file__))
 REQUIREMENTS = os.path.join(PROJECT_DIR, "requirements.txt")
+ENERGY_REQUIREMENTS = os.path.join(PROJECT_DIR, "requirements-energy.txt")  # librosa: energy sort only
 COOKIES_FILE = os.path.join(PROJECT_DIR, "soundcloud.cookies")
 
 PYPI_TIMEOUT = 5  # seconds
@@ -101,14 +103,25 @@ def pip_install(package, version):
     return result.returncode == 0
 
 
+def requirement_files():
+    """requirements.txt, plus the energy list when its packages are installed (energy mode)."""
+    files = [REQUIREMENTS]
+    if installed_version("librosa"):
+        files.append(ENERGY_REQUIREMENTS)
+    return files
+
+
 def save_pins(new_versions):
     if not new_versions:
         return
-    with open(REQUIREMENTS, "r", encoding="utf-8") as f:
-        text = f.read()
-    with open(REQUIREMENTS, "w", encoding="utf-8") as f:
-        f.write(update_pins(text, new_versions))
-    print("requirements.txt updated.")
+    for path in requirement_files():
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read()
+        updated = update_pins(text, new_versions)
+        if updated != text:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(updated)
+            print(f"{os.path.basename(path)} updated.")
 
 
 def ask(question):
@@ -217,8 +230,10 @@ def prompt_ytdlp_update():
 # ---------------------------------------------------------------------------
 
 def main():
-    with open(REQUIREMENTS, "r", encoding="utf-8") as f:
-        reqs = parse_requirements(f.read())
+    reqs = []
+    for path in requirement_files():
+        with open(path, "r", encoding="utf-8") as f:
+            reqs += parse_requirements(f.read())
 
     print("Checking PyPI for updates...\n")
     outdated = []

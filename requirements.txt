@@ -1,6 +1,4 @@
 mutagen==1.48.1
-python-dotenv==1.2.4
 spotipy==2.26.0
 thefuzz==0.22.1
 yt-dlp==2026.12.6
-librosa==1.0.0

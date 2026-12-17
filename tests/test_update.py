@@ -37,3 +37,28 @@ def test_update_pins_only_changes_given_packages():
 def test_update_pins_empty():
     text = "mutagen==1.47.0\n"
     assert update_pins(text, {}) == text
+
+
+def test_requirement_files_include_energy_only_when_librosa_is_installed(monkeypatch):
+    import update
+    monkeypatch.setattr(update, "installed_version", lambda p: None)
+    assert update.requirement_files() == [update.REQUIREMENTS]
+    monkeypatch.setattr(update, "installed_version", lambda p: "1.0.0" if p == "librosa" else None)
+    assert update.requirement_files() == [update.REQUIREMENTS, update.ENERGY_REQUIREMENTS]
+
+
+def test_save_pins_updates_whichever_file_holds_the_package(monkeypatch, tmp_path):
+    import update
+    core, energy = tmp_path / "requirements.txt", tmp_path / "requirements-energy.txt"
+    core.write_text("yt-dlp==1\nmutagen==1\n")
+    energy.write_text("librosa==1\n")
+    monkeypatch.setattr(update, "requirement_files", lambda: [str(core), str(energy)])
+    update.save_pins({"yt-dlp": "2", "librosa": "3"})
+    assert core.read_text() == "yt-dlp==2\nmutagen==1\n" and energy.read_text() == "librosa==3\n"
+
+
+def test_librosa_is_not_in_the_core_requirements():
+    import update
+    core = dict(parse_requirements(open(update.REQUIREMENTS).read()))
+    energy = dict(parse_requirements(open(update.ENERGY_REQUIREMENTS).read()))
+    assert "librosa" not in core and "librosa" in energy and "yt-dlp" in core
