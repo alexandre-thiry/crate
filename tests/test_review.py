@@ -38,6 +38,16 @@ def test_ticks_and_edited_targets_are_read():
     assert rows[0].sure == "low" and rows[0].why == "guess" and rows[1].why == ""
 
 
+def test_a_tick_typed_next_to_the_space_still_counts():
+    # typing x inside "[ ]" without deleting the space must not make the line vanish from the list
+    text = ("[x ] A - B.mp3  →  Afro House   # low · guess\n"
+            "[ x] C - D.mp3  →  Tech House\n"
+            "[] E - F.mp3  →  skip\n")
+    rows = parse_text(text)
+    assert [(r.file, r.target, r.ok) for r in rows] == [
+        ("A - B.mp3", "Afro House", True), ("C - D.mp3", "Tech House", True), ("E - F.mp3", "skip", False)]
+
+
 def test_rows_for_tracks_that_left_staging_disappear():
     staged = ["Talking To Myself - Max Dean.mp3", "Some Track - Artist.mp3", "Brand New - X.mp3"]
     kept = cleanup(ROWS, staged)

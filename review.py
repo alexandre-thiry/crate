@@ -21,7 +21,7 @@ HEADER = """\
 """
 
 _ROW = re.compile(
-    r"^\[(?P<tick>[ x])\]\s+(?P<file>.+?\.(?:mp3|wav|aiff|aif|flac|m4a))\s+→\s+(?P<target>.*?)"
+    r"^\[ ?(?P<tick>x?) ?\]\s+(?P<file>.+?\.(?:mp3|wav|aiff|aif|flac|m4a))\s+→\s+(?P<target>.*?)"
     r"(?:\s+#\s(?P<note>.*?))?\s*$", re.IGNORECASE)
 
 
