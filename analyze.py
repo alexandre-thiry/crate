@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Crate — analyze.py
-Scans ~/Desktop/Music/_staging/ for MP3s, computes a composite energy score
+Scans the staging folder (STAGING_DIR) for MP3s and WAVs, computes a composite energy score
 (0–100) from RMS loudness, spectral brightness, and percussive content, then
 writes analysis.csv to the project root sorted by energy descending.
 
@@ -87,42 +87,33 @@ def analyze_track(filepath):
         return None, None, None
 
 
-def main():
-    mp3_files = sorted([
-        f for f in os.listdir(STAGING_DIR)
-        if f.lower().endswith(".mp3") or f.lower().endswith(".wav")
-    ])
-
-    if not mp3_files:
-        print("No MP3 files found in _staging/. Nothing to analyze.")
-        return
+def analyze_staging(progress=print):
+    """Energy score (0–100) for every MP3/WAV in staging, relative to all of them; only new tracks are analyzed
+    (the rest come from analysis.csv, which is rewritten). Returns {filename: energy}."""
+    try:
+        audio = sorted(f for f in os.listdir(STAGING_DIR) if f.lower().endswith((".mp3", ".wav")))
+    except OSError:
+        audio = []
+    if not audio:
+        return {}
 
     cache = load_cache()
-    new_files = [f for f in mp3_files if f not in cache]
+    new_files = [f for f in audio if f not in cache]
+    progress(f"Found {len(audio)} tracks — {len(cache)} cached, {len(new_files)} new")
 
-    print(f"Found {len(mp3_files)} tracks — {len(cache)} cached, {len(new_files)} new\n")
-
-    # Analyze only new tracks
     for i, filename in enumerate(new_files, 1):
-        filepath = os.path.join(STAGING_DIR, filename)
-        print(f"[{i}/{len(new_files)}] {filename}")
-        rms, centroid, percussive_ratio = analyze_track(filepath)
+        progress(f"[{i}/{len(new_files)}] {filename}")
+        rms, centroid, percussive_ratio = analyze_track(os.path.join(STAGING_DIR, filename))
         if rms is None:
             continue
-        cache[filename] = {
-            "raw_rms":        rms,
-            "raw_centroid":   centroid,
-            "raw_percussive": percussive_ratio,
-        }
+        cache[filename] = {"raw_rms": rms, "raw_centroid": centroid, "raw_percussive": percussive_ratio}
 
-    # Only keep entries for files still in _staging/ (handles deleted tracks)
-    active = {f: cache[f] for f in mp3_files if f in cache}
-
+    # Only keep entries for files still in staging (handles moved/deleted tracks)
+    active = {f: cache[f] for f in audio if f in cache}
     if not active:
-        print("No tracks could be analyzed.")
-        return
+        return {}
 
-    # Renormalize everything together so scores are always relative to the full library
+    # Renormalize everything together so scores are always relative to all staged tracks
     filenames       = list(active.keys())
     norm_rms        = normalize_energy([active[f]["raw_rms"]        for f in filenames])
     norm_centroid   = normalize_energy([active[f]["raw_centroid"]   for f in filenames])
@@ -131,25 +122,22 @@ def main():
     results = []
     for f, n_rms, n_cent, n_perc in zip(filenames, norm_rms, norm_centroid, norm_percussive):
         energy = round(W_RMS * n_rms + W_CENTROID * n_cent + W_PERCUSSIVE * n_perc, 1)
-        results.append({
-            "filename":       f,
-            "energy":         energy,
-            "raw_rms":        active[f]["raw_rms"],
-            "raw_centroid":   active[f]["raw_centroid"],
-            "raw_percussive": active[f]["raw_percussive"],
-        })
-
+        results.append({"filename": f, "energy": energy, **active[f]})
     results.sort(key=lambda r: r["energy"], reverse=True)
 
     with open(OUTPUT_CSV, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
         writer.writeheader()
-        for r in results:
-            writer.writerow(r)
+        writer.writerows(results)
+    return {r["filename"]: r["energy"] for r in results}
 
-    print(f"\nDone. {len(results)} tracks in {OUTPUT_CSV}")
-    if new_files:
-        print(f"  {len([f for f in new_files if f in active])} new tracks analyzed and added to cache.")
+
+def main():
+    scores = analyze_staging()
+    if not scores:
+        print("No tracks to analyze in the staging folder.")
+        return
+    print(f"\nDone. {len(scores)} tracks in {OUTPUT_CSV}")
 
 
 if __name__ == "__main__":
