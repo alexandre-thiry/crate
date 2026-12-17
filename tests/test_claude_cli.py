@@ -48,6 +48,13 @@ def test_an_unreadable_or_incomplete_answer_is_an_error(tmp_path, monkeypatch, r
         run("x", SCHEMA, model="haiku", tools="", settings=load_settings({}))
 
 
+@pytest.mark.parametrize("reply", ["null", "[]", '"text"'])
+def test_json_that_is_not_an_answer_is_an_error_not_a_crash(tmp_path, monkeypatch, reply):
+    put_fake_claude(tmp_path / "bin", monkeypatch, [reply])
+    with pytest.raises(ClaudeError):
+        run("x", SCHEMA, model="haiku", tools="", settings=load_settings({}))
+
+
 def test_a_crash_is_an_error(tmp_path, monkeypatch):
     put_fake_claude(tmp_path / "bin", monkeypatch, [""])
     monkeypatch.setenv("FAKE_CLAUDE_EXIT", "1")

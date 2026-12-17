@@ -53,6 +53,8 @@ def run(prompt, schema, *, model, tools, allowed=(), strict_mcp=True, settings=N
         raise ClaudeError(f"Claude Code couldn't start: {e}")
     try:
         data = json.loads(proc.stdout)
+        if not isinstance(data, dict):
+            raise ValueError
     except ValueError:
         detail = (proc.stderr or proc.stdout or "").strip().splitlines()
         raise ClaudeError("Claude Code failed" + (f": {detail[-1]}" if detail else ""))
