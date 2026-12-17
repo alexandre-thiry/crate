@@ -62,6 +62,12 @@ def test_history_alone_decides_clear_cases():
     assert genre.decide("E - New.mp3", ["New"], HISTORY, FOLDERS) is None
 
 
+def test_tracks_loose_in_a_ticked_parent_folder_are_not_a_skip():
+    # House/ is ticked (its subfolders are the genre folders) but also holds a few loose tracks
+    history = {"loose": Counter({"House": 3})}
+    assert genre.decide("A - Loose.mp3", ["Loose"], history, FOLDERS) is None  # Claude decides, not "skip"
+
+
 def _staging(tmp_path, names):
     for d in ("House/Afro House", "House/Tech House", "_staging"):
         (tmp_path / d).mkdir(parents=True, exist_ok=True)

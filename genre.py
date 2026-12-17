@@ -93,7 +93,8 @@ def decide(name, artists, history, folders):
         leaf = folder.rsplit("/", 1)[-1]
         return Row(name, folder, "high" if n > 1 else "medium",
                    f"{n} {artist} track{'s' if n > 1 else ''} in {leaf}")
-    if not inside:
+    in_genre_area = [f for f in counts if any(g.lower().startswith(f.lower() + "/") for g in folders)]
+    if not inside and not in_genre_area:  # (loose tracks in a ticked parent like House/ aren't "outside")
         folder = counts.most_common(1)[0][0]
         return Row(name, "skip", "high", f"your other {_top_artist(artists, history, folder)} tracks are in {folder}")
     return None
