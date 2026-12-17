@@ -6,6 +6,7 @@ energy folder, never overwrites, and gives genre-sorted tracks their genre tag (
 
 import os
 import shutil
+import unicodedata
 
 from mutagen.id3 import ID3, TCON, ID3NoHeaderError
 from mutagen.wave import WAVE
@@ -36,9 +37,16 @@ def write_genre(path, genre):
         tags.save(path)
 
 
+def _same_name(name):
+    return unicodedata.normalize("NFC", name).casefold()
+
+
 def _already_there(folder, name):
+    """Same file on a Mac: case and the way accents are stored don't count."""
+    if os.path.exists(os.path.join(folder, name)):
+        return True
     try:
-        return name.lower() in (n.lower() for n in os.listdir(folder))  # same file on a case-insensitive Mac
+        return _same_name(name) in (_same_name(n) for n in os.listdir(folder))
     except OSError:
         return False
 

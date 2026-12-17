@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -53,6 +54,18 @@ def test_never_overwrites_a_file_already_there(tmp_path):
     ok, msg = file_track("Song - Artist.mp3", "House/Tech House", s)
     assert not ok and msg == "already there"
     assert (tmp_path / "_staging" / "Song - Artist.mp3").exists() and existing.read_bytes() == b"keep me"
+
+
+def test_never_overwrites_a_file_whose_accents_are_stored_differently(tmp_path):
+    # macOS treats "é" written as one character and as "e" + accent as the same file name
+    s = _setup(tmp_path)
+    staged = unicodedata.normalize("NFC", "Café - Artist.mp3")
+    (tmp_path / "_staging" / staged).write_bytes(b"new")
+    existing = tmp_path / "House" / "Tech House" / unicodedata.normalize("NFD", "Café - Artist.mp3")
+    existing.write_bytes(b"keep me")
+    ok, msg = file_track(staged, "House/Tech House", s)
+    assert not ok and msg == "already there"
+    assert (tmp_path / "_staging" / staged).read_bytes() == b"new" and existing.read_bytes() == b"keep me"
 
 
 def test_only_moves_files_that_are_in_staging(tmp_path):
