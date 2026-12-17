@@ -15,7 +15,7 @@ from collections import Counter
 import claude_cli
 from config import PROJECT_DIR
 from folders import flatten, genre_folders, is_audio, list_tree, resolve
-from review import Row
+from review import Row, name_key
 
 PREFS_FILE = os.path.join(PROJECT_DIR, "genre_prefs.md")
 BATCH = 20
@@ -167,8 +167,9 @@ def suggest(names, settings, history=None, progress=print):
         except claude_cli.ClaudeError as e:
             error = e
             break
-        asked = {name for name, _, _ in chunk}
+        asked = {name_key(name): name for name, _, _ in chunk}
         for item in answer.get("rows", []):
-            if item.get("file") in asked:
-                rows[item["file"]] = _row_from_answer(item, folders)
+            name = asked.get(name_key(item.get("file") or ""))
+            if name:  # matched even if Claude retyped the name slightly (’ → ', accents, case)
+                rows[name] = _row_from_answer({**item, "file": name}, folders)
     return [rows[n] for n in names if n in rows], error

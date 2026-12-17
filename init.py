@@ -276,6 +276,10 @@ def step_review(a):
                         "Text file      (opens in your text editor)"],
                        0 if a.get("REVIEW") == "sheet" else 1)
     if choice == 0:
+        if a.get("SHEET_ID") and ui.choose("You already have a review sheet.",
+                                           [f"Keep using it ({sheet.url(a['SHEET_ID'])})",
+                                            "Make a new sheet (e.g. if you deleted the old one)"]) == 1:
+            a["SHEET_ID"] = ""
         a["REVIEW"], a["SHEET_ID"] = setup_sheet(a)
     else:
         a["REVIEW"] = "file"

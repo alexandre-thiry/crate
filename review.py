@@ -6,7 +6,8 @@ Text-file version (sort_review.txt); the Google Sheet version lives in sheet.py 
 
 import os
 import re
-from dataclasses import dataclass
+import unicodedata
+from dataclasses import dataclass, replace
 
 from config import PROJECT_DIR
 
@@ -94,13 +95,22 @@ def write_file(path, rows):
         f.write(format_text(rows))
 
 
+_QUOTES = str.maketrans({"’": "'", "‘": "'", "´": "'", "`": "'", "“": '"', "”": '"'})
+
+
+def name_key(name):
+    """A file name as a match key: a name Claude or the sheet retyped (’ → ', accents stored another way,
+    case) still matches the real file."""
+    return " ".join(unicodedata.normalize("NFC", name).translate(_QUOTES).casefold().split())
+
+
 def cleanup(rows, staged):
-    """Drop rows whose track has left staging (filed, or moved by hand)."""
-    staged = set(staged)
-    return [r for r in rows if r.file in staged]
+    """Drop rows whose track has left staging (filed, or moved by hand); give the rest the real file name."""
+    real = {name_key(n): n for n in staged}
+    return [replace(r, file=real[name_key(r.file)]) for r in rows if name_key(r.file) in real]
 
 
 def new_files(rows, staged):
     """Staged tracks that aren't on the list yet, in staging order."""
-    listed = {r.file for r in rows}
-    return [name for name in staged if name not in listed]
+    listed = {name_key(r.file) for r in rows}
+    return [name for name in staged if name_key(name) not in listed]

@@ -140,3 +140,15 @@ def test_a_full_setup_with_typed_answers(tmp_path, monkeypatch):
     assert stat.S_IMODE(os.stat(env_file).st_mode) == 0o600
     assert "crate() {" in (tmp_path / "home" / ".zshrc").read_text()
     assert (tmp_path / "project" / "genre_prefs.md").exists()
+
+
+def test_choosing_the_sheet_again_can_make_a_new_one(monkeypatch):
+    monkeypatch.setattr(init.sheet, "create", lambda settings: "brand-new")
+    picks = iter([0, 1])  # Google Sheet, then "Make a new sheet"
+    monkeypatch.setattr(init.ui, "choose", lambda title, options, default=0: next(picks))
+    a = {"SORT_MODE": "genre", "_claude": "account", "REVIEW": "sheet", "SHEET_ID": "old-deleted"}
+    init.step_review(a)
+    assert (a["REVIEW"], a["SHEET_ID"]) == ("sheet", "brand-new")
+    picks = iter([0, 0])  # Google Sheet, then "Keep using it"
+    init.step_review(a)
+    assert a["SHEET_ID"] == "brand-new"

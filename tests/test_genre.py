@@ -129,3 +129,13 @@ def test_a_claude_failure_keeps_what_was_already_decided(tmp_path, monkeypatch):
     rows, error = genre.suggest(names, s, history=HISTORY, progress=lambda m: None)
     assert isinstance(error, ClaudeError) and "usage limit" in str(error)
     assert len(rows) == 21 and "T20 - A20.mp3" not in [r.file for r in rows]
+
+
+def test_an_answer_with_the_name_retyped_slightly_differently_still_counts(tmp_path, monkeypatch):
+    import unicodedata
+    staged = unicodedata.normalize("NFD", "Don’t Stop (Café Edit) - Artist.mp3")  # curly ’, accent stored apart
+    s = _staging(tmp_path, [staged])
+    retyped = "don't stop (café edit) - artist.mp3"  # straight ', accent as one character, lowercase
+    put_fake_claude(tmp_path / "bin", monkeypatch, [answer(_rows([retyped]))])
+    rows, error = genre.suggest([staged], s, history={}, progress=lambda m: None)
+    assert error is None and [r.file for r in rows] == [staged]

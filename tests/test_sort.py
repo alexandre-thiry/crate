@@ -182,3 +182,12 @@ def test_crate_run_sorts_only_when_sorting_is_on(monkeypatch):
     monkeypatch.setattr(run, "SETTINGS", load_settings({"SORT_MODE": "genre"}))
     run.main()
     assert steps == ["sync.py", "sync.py", "sort.py"]
+
+
+def test_apply_files_a_ticked_row_whose_name_the_sheet_retyped(lib, monkeypatch):
+    (lib / "_staging" / "Don’t Stop.m4a").write_bytes(b"audio")
+    saved = []
+    monkeypatch.setattr(sort.sheet, "read", lambda s: [Row("don't stop.m4a", "House/Tech House", ok=True)])
+    monkeypatch.setattr(sort.sheet, "write", lambda s, rows: saved.append(rows))
+    assert sort.apply_flow(_settings(lib, REVIEW="sheet", SHEET_ID="abc")) == 0
+    assert (lib / "House" / "Tech House" / "Don’t Stop.m4a").exists()

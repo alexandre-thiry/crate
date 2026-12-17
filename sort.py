@@ -185,12 +185,9 @@ def apply_flow(settings):
     except claude_cli.ClaudeError as e:
         print(red(f"Couldn't read the review sheet: {e}"))
         return 1
-    staged = set(staged_tracks(settings))
     folders = genre_folders(settings)
     kept, filed, problems = [], 0, 0
-    for r in rows:
-        if r.file not in staged:
-            continue  # filed earlier, or moved by hand
+    for r in review.cleanup(rows, staged_tracks(settings)):  # rows for tracks no longer in staging are dropped
         target = r.final.strip()
         if not r.ok or target.lower() == "skip":
             kept.append(replace(r, ok=False))

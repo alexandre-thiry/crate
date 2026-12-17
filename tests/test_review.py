@@ -68,3 +68,12 @@ def test_your_own_pick_wins_and_shows_in_the_text_file():
     row = Row("A - B.mp3", "House/Tech House", "high", "Beatport", pick="Afro House")
     assert row.final == "Afro House" and Row("A - B.mp3", "skip").final == "skip"
     assert "→  Afro House" in format_text([row])
+
+
+def test_a_row_whose_name_was_retyped_slightly_differently_is_kept_with_the_real_name():
+    staged = ["Don’t Stop - Artist.mp3", "Other - X.mp3"]
+    rows = [Row("Don't Stop - Artist.mp3", "House/Tech House", ok=True)]  # e.g. read back from the sheet
+    kept = cleanup(rows, staged)
+    assert [(r.file, r.ok) for r in kept] == [("Don’t Stop - Artist.mp3", True)]
+    assert new_files(kept, staged) == ["Other - X.mp3"]
+    assert new_files(rows, staged) == ["Other - X.mp3"]  # not listed again either
