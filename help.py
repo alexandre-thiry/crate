@@ -12,40 +12,41 @@ CRATE — quick reference
 =======================
 
 COMMANDS
-  crate run        full pipeline: yt-dlp check → sync → analyze → sort preview → apply? [y/n]
-  crate sync       download new tracks from Spotify + SoundCloud → ~/Desktop/Music/_staging/
+  crate init       set up or change crate: folders, playlists, logins, sorting (same screens)
+  crate run        yt-dlp check → sync → sort suggestions (when sorting is on)
+  crate sync       download new tracks from your Spotify / SoundCloud playlist → staging folder
+                   (staging = _staging inside your music folder unless you changed it)
   crate grab <link> [--no-sc]   download from a link:
                        playlist (Spotify/SoundCloud) →
-                       ~/Desktop/Music/Downloaded Playlists/<Spotify|SoundCloud>/<Playlist Name>/
+                       <music folder>/Downloaded Playlists/<Spotify|SoundCloud>/<Playlist Name>/
                        (same search order as sync; re-run the link to fetch only new tracks)
                        Each folder keeps a hidden .crate-archive.txt — move the MP3s
                        anywhere, but leave that file or the playlist re-downloads.
-                       single track (SoundCloud/Spotify track, YouTube video) → _staging/
+                       single track (SoundCloud/Spotify track, YouTube video) → staging
                        SoundCloud links download that exact upload with Go+ (the uploader's
                        original WAV/MP3 when offered, else 256k); Spotify tracks are searched
                        like sync. Logged in archive.txt so sync won't fetch it again.
                        --no-sc skips SoundCloud (best for mainstream playlists)
-  crate analyze    score every track in _staging/ for energy (0–100) → analysis.csv
-  crate sort       preview where each track goes → writes sort_overrides.txt
-  crate sort --apply   move tracks into house/peak, house/warm up, house/closing
+  crate sort       suggest a folder for every new staged track → your review list
+  crate sort apply file the rows you ticked (only those)
+  crate sort genre / crate sort energy [apply]   use that mode just this once
+  crate analyze    energy score (0–100) for every staged track → analysis.csv
   crate rename     fix filenames to "Track Name - Artist" from ID3 tags (--apply to rename)
   crate fixname    swap or set names that sync/grab had to guess (crate fixname show)
   crate update     check PyPI for newer yt-dlp + other dependencies
   crate help       this page
 
 TYPICAL WORKFLOW
-  House (your Spotify + SoundCloud master playlists):
-    1. crate sync              → new tracks land in _staging/
-    2. sort them by hand into your House genre folders, import into rekordbox
+  Your master playlists:
+    1. crate sync              → new tracks land in staging
+    2. crate sort              → a suggested folder for each, in your review list
+    3. tick what you agree with (change the folder where you don't)
+    4. crate sort apply        → ticked tracks are filed; import into rekordbox
   Any other playlist:
     crate grab <link> --no-sc  → Downloaded Playlists/Spotify/<name>/, move into
                                  your folders, import into rekordbox
-  One track (instead of dlmp3):
-    crate grab <track link>    → _staging/, best quality your Go+ login gets
-
-  Energy sort (crate run / crate sort --apply) still moves tracks into
-  house/peak, house/warm up, house/closing — answer n at "Apply sort?" if your
-  House folder is organised by genre.
+  One track:
+    crate grab <track link>    → staging, best quality your Go+ login gets
 
 
 ─────────────────────────────────────────────────────────────────────────────
@@ -130,24 +131,40 @@ ANALYZE — energy score
 
   Each part is normalized against the whole library, so scores are RELATIVE —
   existing scores shift a little when new tracks are added. That's expected.
-  analysis.csv is also the cache: only new tracks get analyzed.
+  analysis.csv is also the cache: only new tracks get analyzed (crate sort energy runs it).
   Slow: ~15–30 min for 300+ tracks. Keep the lid open:
     caffeinate -i venv/bin/python analyze.py
 
 
 ─────────────────────────────────────────────────────────────────────────────
-SORT — into house folders
+SORT — genre or energy, you approve
 ─────────────────────────────────────────────────────────────────────────────
-  peak      energy ≥ 70
-  warm up   energy 59–69
-  closing   energy < 59
+  crate sort adds a row for every new staged track to your review list (the Google
+  Sheet or sort_review.txt, chosen in crate init). It never moves anything. Running
+  it again only adds new tracks; your ticks and picks are kept, and rows for tracks
+  you moved by hand disappear.
 
-  crate sort           preview + write sort_overrides.txt ("file.mp3 → peak")
-  (edit the file)      change any line to peak / warm up / closing
-  crate sort --apply   move files, then delete sort_overrides.txt
+  Genre mode (needs Claude Code)
+    1. your history: an artist whose tracks are all in one genre folder goes there;
+       all outside your genre folders (e.g. Classics) → "skip"        (free)
+    2. the rest: Claude searches the web, Beatport first, in groups of 20
+       (~4 cents of Claude usage per track it looks up)
+    Your own rules go in genre_prefs.md (e.g. Melodic House & Techno → Melodic-Groovy).
+    Genre folders are the folders you ticked in crate init: a ticked parent counts
+    everything inside it, including folders you make later.
 
-  Thresholds live at the top of sort.py. A new preview overwrites
-  sort_overrides.txt — apply your edits before running another sort.
+  Energy mode (needs librosa: crate init → energy installs it)
+    peak ≥ 70 · warm up 59–69 · closing < 59 → <music folder>/Energy/<level>/
+
+  The review list
+    File | Suggested | Sure | Why | My pick | OK     (sheet: tick the OK box)
+    [ ] Song - Artist.mp3  →  House/Tech House   # high · Beatport: Tech House
+    Text file: [x] to tick, change the folder after the arrow to file it elsewhere.
+    "skip" rows are never filed: they go away once you move the track yourself.
+
+  crate sort apply files the ticked rows: out of staging, into a genre or energy
+  folder, never overwriting. Genre-sorted tracks get the folder's name as their
+  genre tag (rekordbox shows it). Problems stay in the list with a ⚠ note.
 
 
 ─────────────────────────────────────────────────────────────────────────────
@@ -174,7 +191,7 @@ RENAME — fix filenames
 ─────────────────────────────────────────────────────────────────────────────
   For tracks you added by hand. Reads ID3 tags and renames to
   "Track Name - Artist.ext". Dry run by default; crate rename --apply to do it.
-  Only looks in ~/Desktop/Music/house/ — not Classics or Downloaded Playlists.
+  Looks through your whole music folder, except _staging and hidden folders.
 
 
 ─────────────────────────────────────────────────────────────────────────────
@@ -185,7 +202,7 @@ UPDATE — keep yt-dlp working
     - yt-dlp: upgraded automatically, then smoke tested (1 SC search +
       1 YouTube download). If the test fails you're asked whether to roll back.
     - other packages: asks before each upgrade (librosa may shift energy scores)
-    - rewrites requirements.txt to match
+    - rewrites requirements.txt (and requirements-energy.txt) to match
   crate run also checks yt-dlp first and offers to update it.
 
 
@@ -207,6 +224,14 @@ TROUBLESHOOTING
   Stopping a run                            → Ctrl+C (safe — nothing half-archived)
   SC cookies expired / Go+ not working      → re-export soundcloud.cookies from
                                               the browser (Get cookies.txt Locally)
+  "no playlist to sync" / missing app keys  → crate init
+  "Claude Code isn't installed"             → install it (code.claude.com), or
+                                              crate init → energy or no sorting
+  "Couldn't read the review sheet"          → Claude logged out or Google not
+                                              connected: claude, then /login; or
+                                              crate init → text file
+  sort stopped early (usage limit)          → rows so far are kept; run crate sort
+                                              again later to continue
 """
 
 
