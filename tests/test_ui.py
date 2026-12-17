@@ -95,26 +95,52 @@ def test_plain_summary(monkeypatch):
     assert ui.summary(items) == 1
 
 
-@pytest.mark.parametrize("keys,expected", [([27, ord("["), ord("B")], "KEY_DOWN"), ([27, ord("O"), ord("A")], "KEY_UP"),
-                                           ([27, -1, -1], 27), ([ord(" ")], ord(" "))])
-def test_arrow_keys_work_in_both_terminal_modes(keys, expected):
-    import curses
-
-    class Screen:
-        def __init__(self):
-            self.keys = list(keys)
-
-        def getch(self):
-            return self.keys.pop(0) if self.keys else -1
-
-        def nodelay(self, on):
-            pass
-    want = getattr(curses, expected) if isinstance(expected, str) else expected
-    assert ui._read_key(Screen()) == want
-
-
 def test_a_hidden_saved_answer_is_not_shown_but_enter_keeps_it(monkeypatch):
     prompts = []
     monkeypatch.setattr("builtins.input", lambda prompt="": prompts.append(prompt) or "")
     assert ui.ask_text("Spotify playlist link", "37i9dQZF1DXcBWIGoYBM5M", hidden=True) == "37i9dQZF1DXcBWIGoYBM5M"
     assert "37i9dQZF1DXcBWIGoYBM5M" not in prompts[0] and "saved" in prompts[0]
+
+
+@pytest.mark.parametrize("typed,key", [("\x1b[A", "up"), ("\x1bOA", "up"), ("\x1b[B", "down"), ("\x1bOB", "down"),
+                                       ("k", "up"), ("j", "down"), (" ", "space"), ("\r", "enter"), ("\n", "enter"),
+                                       ("\x1b", None), ("q", None)])
+def test_keys_in_both_terminal_modes(typed, key):
+    chars = iter(typed)
+    assert ui.parse_key(lambda: next(chars, "")) == key
+
+
+def test_long_lists_show_a_window_that_follows_the_cursor():
+    assert ui.window(5, 3, 15) == (0, 5)
+    assert ui.window(50, 0, 10) == (0, 10)
+    assert ui.window(50, 25, 10) == (20, 30)
+    assert ui.window(50, 49, 10) == (40, 50)
+
+
+def _run(keys, fn, *args):
+    import io
+    out = io.StringIO()
+    it = iter(keys)
+    result = fn(*args, read_key=lambda: next(it), out=out, width=60, height=20)
+    return result, out.getvalue()
+
+
+def test_a_choice_menu_runs_inline_and_collapses_to_one_line():
+    result, screen = _run(["down", "down", "up", "enter"], ui._choose_inline,
+                          "How should crate sort new tracks?", ["By genre", "By energy", "Don't sort"], 0)
+    assert result == 1
+    assert "\033[?1049h" not in screen  # no full-screen mode
+    last = screen.rstrip("\n").split("\n")[-1]
+    assert "How should crate sort new tracks?" in last and last.rstrip().endswith("By energy")
+
+
+def test_the_tree_picker_runs_inline():
+    result, screen = _run(["down", "down", "down", "space", "enter"], ui._pick_tree_inline,
+                          "Which folders are genres?", _tree(), set())
+    assert result == {"House/Afro House", "House/Tech House"}
+    assert screen.rstrip("\n").split("\n")[-1].rstrip().endswith("2 folders ticked")
+
+
+def test_menu_lines_never_wrap():
+    result, screen = _run(["enter"], ui._choose_inline, "Pick", ["x" * 200], 0)
+    assert all(len(line) <= 60 + 30 for line in screen.split("\n"))  # 60 columns + colour codes
