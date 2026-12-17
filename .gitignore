@@ -17,3 +17,7 @@ guesses.txt
 sc_cache.json
 sc_cache.json.tmp
 .superpowers/
+sort_review.txt
+genre_prefs.md
+.crate-cost-noted
+sort_overrides.txt

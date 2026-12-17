@@ -2,9 +2,9 @@
 """
 Crate — run.py
 Runs the full pipeline in order (after offering a yt-dlp update if one is out):
-  1. sync.py   — download new tracks
-  2. analyze.py — score energy (only new tracks)
-  3. sort.py    — preview sort, then optionally apply
+  1. sync.py — download new tracks
+  2. sort.py — suggest a folder for each new track (your sort mode from crate init; skipped when sorting is off)
+Then review the suggestions and run: crate sort apply
 
 Usage:
   venv/bin/python run.py
@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 
+from config import SETTINGS
 from update import prompt_ytdlp_update
 
 PYTHON = sys.executable
@@ -32,35 +33,12 @@ def run_step(label, script):
 
 def main():
     prompt_ytdlp_update()
-    run_step("Step 1 / 3 — Syncing new tracks", "sync.py")
-    run_step("Step 2 / 3 — Analyzing energy", "analyze.py")
-
-    print(f"\n{'='*60}")
-    print(f"  Step 3 / 3 — Sorting into playlists")
-    print(f"{'='*60}\n")
-
-    # Dry run first so user can review sort_overrides.txt
-    result = subprocess.run([PYTHON, os.path.join(PROJECT_DIR, "sort.py")])
-    if result.returncode != 0:
-        print("\nERROR: sort.py failed. Stopping.")
-        sys.exit(1)
-
-    overrides_file = os.path.join(PROJECT_DIR, "sort_overrides.txt")
-    if not os.path.exists(overrides_file):
-        print("\nNothing to sort.")
+    sorting = SETTINGS.sort_mode in ("genre", "energy")
+    run_step(f"Step 1 / {2 if sorting else 1} — Syncing new tracks", "sync.py")
+    if not sorting:
+        print("\nDone. (Sorting is off: turn it on with crate init.)")
         return
-
-    print("\nReview sort_overrides.txt and edit any assignments if needed.")
-    answer = input("Apply sort? [y/n]: ").strip().lower()
-    if answer == "y":
-        result = subprocess.run([PYTHON, os.path.join(PROJECT_DIR, "sort.py"), "--apply"])
-        if result.returncode != 0:
-            print("\nERROR: sort.py --apply failed.")
-            sys.exit(1)
-    else:
-        print("Sort skipped. Opening sort_overrides.txt for review...")
-        subprocess.run(["open", overrides_file])
-        print("Edit sort_overrides.txt, then run: crate sort --apply")
+    run_step(f"Step 2 / 2 — Suggesting {SETTINGS.sort_mode} folders", "sort.py")
 
 
 if __name__ == "__main__":

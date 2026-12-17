@@ -54,25 +54,7 @@ TRACK_DELAY_AFTER_429 = 10  # seconds between tracks after a 429 has been hit
 SC_RETRY_WAITS      = [10, 30, 60]  # exponential backoff for SC 429 retries
 
 
-# --- Output ---
-COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
-
-
-def paint(code, text, on=None):
-    """ANSI colour, only when printing to a terminal (logs and pipes stay plain)."""
-    return f"\033[{code}m{text}\033[0m" if (COLOR if on is None else on) else text
-
-
-def grey(text):   # normal skips: rejected results, DRM-locked uploads
-    return paint("90", text)
-
-
-def green(text):  # what got downloaded
-    return paint("32", text)
-
-
-def red(text):    # real problems: a track that failed, a broken search, a tool error
-    return paint("31", text)
+from colors import COLOR, grey, green, paint, red  # noqa: F401 (re-exported for grab/tests)
 
 
 class _Silent:
