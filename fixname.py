@@ -22,10 +22,11 @@ import unicodedata
 import mutagen
 
 import guesses
+from config import SETTINGS
 from naming import swap_parts
 from sync import sanitize_filename, set_title_artist
 
-MUSIC_DIR = os.path.expanduser("~/Desktop/Music")
+MUSIC_DIR = SETTINGS.music_dir
 USAGE = __doc__[__doc__.index("Usage:"):__doc__.index("A fix renames")].rstrip()
 
 

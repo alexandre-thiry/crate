@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Crate — rename.py
-Renames audio files in ~/Desktop/Music/house/ to follow the
+Renames audio files in your music folder (MUSIC_DIR) to follow the
 "Track Name - Artist.ext" convention using ID3 tags.
 
 For each file:
@@ -19,7 +19,9 @@ import re
 from mutagen.id3 import ID3, ID3NoHeaderError
 from mutagen.wave import WAVE
 
-HOUSE_DIR = os.path.expanduser("~/Desktop/Music/house/")
+from config import SETTINGS
+
+MUSIC_DIR = SETTINGS.music_dir
 AUDIO_EXTS = {".mp3", ".wav"}
 
 
@@ -51,7 +53,8 @@ def main():
     skipped = 0
     no_tags = 0
 
-    for root, _, files in os.walk(HOUSE_DIR):
+    for root, dirs, files in os.walk(MUSIC_DIR):
+        dirs[:] = sorted(d for d in dirs if not d.startswith((".", "_")))  # skip _staging and hidden folders
         for filename in sorted(files):
             ext = os.path.splitext(filename)[1].lower()
             if ext not in AUDIO_EXTS:

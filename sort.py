@@ -24,9 +24,11 @@ import os
 import shutil
 import sys
 
+from config import SETTINGS
+
 # --- Paths ---
 PROJECT_DIR    = os.path.dirname(os.path.abspath(__file__))
-STAGING_DIR    = os.path.expanduser("~/Desktop/Music/_staging/")
+STAGING_DIR    = SETTINGS.staging_dir
 HOUSE_DIR      = os.path.expanduser("~/Desktop/Music/house/")
 OUTPUT_CSV     = os.path.join(PROJECT_DIR, "analysis.csv")
 OVERRIDES_FILE = os.path.join(PROJECT_DIR, "sort_overrides.txt")

@@ -88,7 +88,8 @@ def test_playlist_dir_rejects_empty_name():
 
 
 def test_grab_dir_location():
-    assert GRAB_DIR == os.path.expanduser("~/Desktop/Music/Downloaded Playlists")
+    import config
+    assert GRAB_DIR == config.SETTINGS.grab_dir
 
 
 def test_parse_args_link_only():
@@ -170,3 +171,14 @@ def test_unreadable_short_link_gives_a_short_error(monkeypatch, capsys):
     with pytest.raises(SystemExit) as e:
         grab.main()
     assert e.value.code == 1 and "couldn't read that link: timed out" in capsys.readouterr().out
+
+
+def test_spotify_link_without_app_keys_says_how_to_fix_it(monkeypatch, capsys):
+    import pytest
+    import grab
+    from config import load_settings
+    monkeypatch.setattr(grab, "SETTINGS", load_settings({}))
+    monkeypatch.setattr(grab.sys, "argv", ["grab.py", "https://open.spotify.com/track/abc123"])
+    with pytest.raises(SystemExit) as e:
+        grab.main()
+    assert e.value.code == 1 and "Spotify app keys" in capsys.readouterr().out

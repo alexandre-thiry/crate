@@ -23,14 +23,15 @@ from urllib.request import Request, urlopen
 import yt_dlp
 
 import guesses
+from config import SETTINGS
 
 from sync import (
-    ARCHIVE_FILE, COOKIES_FILE, FAILED_FILE, SOURCES_FILE, STAGING_DIR, YTDLP_QUIET, Track, download_all,
+    ARCHIVE_FILE, FAILED_FILE, SOURCES_FILE, STAGING_DIR, YTDLP_QUIET, Track, cookie_opts, download_all,
     explain_error, fetch_soundcloud_tracks, fetch_spotify_tracks, get_spotify, load_archive, load_config, red,
     sanitize_filename, sc_track_from_info, spotify_track_record,
 )
 
-GRAB_DIR = os.path.expanduser("~/Desktop/Music/Downloaded Playlists")
+GRAB_DIR = SETTINGS.grab_dir
 SOURCE_FOLDERS = {"spotify": "Spotify", "soundcloud": "SoundCloud"}
 ARCHIVE_NAME = ".crate-archive.txt"
 FAILED_NAME = "failed.txt"
@@ -86,7 +87,7 @@ def single_track(source, ref, config):
         return spotify_track_record(get_spotify(config).track(ref))
     opts = {**YTDLP_QUIET, "noplaylist": True}  # watch?v=…&list=… → just the video
     if source == "soundcloud":
-        opts.update(cookiefile=COOKIES_FILE, ignore_no_formats_error=True)  # DRM: metadata only → search
+        opts.update(cookie_opts(), ignore_no_formats_error=True)  # DRM: metadata only → search
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(ref, download=False)
     url = (info.get("webpage_url") or ref) if info.get("formats") else None
@@ -150,7 +151,7 @@ def spotify_playlist_name(config, playlist_id):
 
 
 def soundcloud_playlist_name(url):
-    opts = {**YTDLP_QUIET, "extract_flat": True, "cookiefile": COOKIES_FILE}
+    opts = {**YTDLP_QUIET, **cookie_opts(), "extract_flat": True}
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             return ydl.extract_info(url, download=False).get("title") or ""
@@ -181,6 +182,9 @@ def main():
             print(red("ERROR: that short link doesn't lead to a playlist or a track."))
             sys.exit(1)
         kind, ref, shape = link
+    if kind == "spotify" and not SETTINGS.has_spotify_keys:
+        print(red("ERROR: Spotify links need your Spotify app keys (Client ID and Secret). Add them with: crate init"))
+        sys.exit(1)
     if shape == "track":
         grab_track(kind, ref, no_sc)
         return

@@ -769,3 +769,64 @@ def test_colours_only_on_a_terminal():
     import sync
     assert sync.red("x") == "x"  # pytest output isn't a terminal
     assert sync.paint("31", "x", on=True) == "\033[31mx\033[0m"
+
+
+# --- Settings: Spotify, SoundCloud and cookies are each optional ---
+
+def test_cookie_opts_only_when_the_file_exists(monkeypatch, tmp_path):
+    import sync
+    monkeypatch.setattr(sync, "COOKIES_FILE", str(tmp_path / "soundcloud.cookies"))
+    assert sync.cookie_opts() == {}
+    (tmp_path / "soundcloud.cookies").write_text("# Netscape HTTP Cookie File\n")
+    assert sync.cookie_opts() == {"cookiefile": str(tmp_path / "soundcloud.cookies")}
+
+
+def _run_sync_main(monkeypatch, tmp_path, env):
+    import sync
+    from config import load_settings
+    calls = []
+    monkeypatch.setattr(sync, "SETTINGS", load_settings(env))
+    monkeypatch.setattr(sync, "STAGING_DIR", str(tmp_path / "staging"))
+    monkeypatch.setattr(sync, "fetch_spotify_tracks", lambda config, pid: calls.append(("spotify", pid)) or [])
+    monkeypatch.setattr(sync, "fetch_soundcloud_tracks", lambda url: calls.append(("soundcloud", url)) or [])
+    monkeypatch.setattr(sync, "load_archive", lambda: set())
+    monkeypatch.setattr(sync, "download_all", lambda *a, **k: (0, 0, 0, 0, []))
+    sync.main()
+    return calls
+
+
+SPOTIFY_ENV = {"SPOTIFY_CLIENT_ID": "id", "SPOTIFY_CLIENT_SECRET": "secret", "SPOTIFY_PLAYLIST_ID": "pl"}
+
+
+def test_sync_soundcloud_only(monkeypatch, tmp_path, capsys):
+    calls = _run_sync_main(monkeypatch, tmp_path, {"SOUNDCLOUD_PLAYLIST_URL": "https://soundcloud.com/u/sets/x"})
+    assert calls == [("soundcloud", "https://soundcloud.com/u/sets/x")]
+    assert "Spotify: no playlist set up" in capsys.readouterr().out
+
+
+def test_sync_spotify_only(monkeypatch, tmp_path, capsys):
+    calls = _run_sync_main(monkeypatch, tmp_path, SPOTIFY_ENV)
+    assert calls == [("spotify", "pl")]
+    assert "SoundCloud: no playlist set up" in capsys.readouterr().out
+
+
+def test_sync_with_nothing_set_up_says_how_to_fix_it(monkeypatch, tmp_path, capsys):
+    with pytest.raises(SystemExit) as e:
+        _run_sync_main(monkeypatch, tmp_path, {})
+    assert e.value.code == 1 and "crate init" in capsys.readouterr().out
+
+
+def test_sync_spotify_playlist_without_app_keys_stops(monkeypatch, tmp_path, capsys):
+    with pytest.raises(SystemExit) as e:
+        _run_sync_main(monkeypatch, tmp_path, {"SPOTIFY_PLAYLIST_ID": "pl"})
+    assert e.value.code == 1 and "Spotify app keys" in capsys.readouterr().out
+
+
+def test_load_config_never_exits_and_follows_settings(monkeypatch):
+    import sync
+    from config import load_settings
+    monkeypatch.setattr(sync, "SETTINGS", load_settings(SPOTIFY_ENV))
+    config = sync.load_config()
+    assert config["spotify_client_id"] == "id" and config["spotify_playlist_id"] == "pl"
+    assert config["spotify_redirect_uri"] == "http://127.0.0.1:8888/callback"
+    assert config["soundcloud_playlist_url"] == ""

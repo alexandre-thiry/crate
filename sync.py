@@ -14,7 +14,6 @@ import time
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from dotenv import load_dotenv
 import mutagen
 from mutagen.id3 import ID3, TIT2, TPE1, TPE2, COMM, APIC, ID3NoHeaderError, TALB
 from mutagen.mp3 import MP3
@@ -27,16 +26,16 @@ import yt_dlp
 from thefuzz import fuzz
 
 import guesses
+from config import COOKIES_FILE, SETTINGS
 from naming import BRACKETS, Name, same_artist, same_title, sc_name, yt_name
 from wavtags import write_info
 
 # --- Paths ---
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
-STAGING_DIR = os.path.expanduser("~/Desktop/Music/_staging/")
+STAGING_DIR = SETTINGS.staging_dir
 ARCHIVE_FILE = os.path.join(PROJECT_DIR, "archive.txt")
 FAILED_FILE = os.path.join(PROJECT_DIR, "failed.txt")
 SOURCES_FILE = os.path.join(PROJECT_DIR, "sources.txt")
-COOKIES_FILE = os.path.join(PROJECT_DIR, "soundcloud.cookies")
 SPOTIFY_CACHE = os.path.join(PROJECT_DIR, ".cache")
 SC_CACHE_FILE = os.path.join(PROJECT_DIR, "sc_cache.json")  # SoundCloud track ID → title/uploader/length/artists
 
@@ -146,19 +145,20 @@ class Track:
 # ---------------------------------------------------------------------------
 
 def load_config():
-    load_dotenv()
-    config = {
-        "spotify_client_id":     os.getenv("SPOTIFY_CLIENT_ID"),
-        "spotify_client_secret": os.getenv("SPOTIFY_CLIENT_SECRET"),
-        "spotify_redirect_uri":  os.getenv("SPOTIFY_REDIRECT_URI"),
-        "spotify_playlist_id":   os.getenv("SPOTIFY_PLAYLIST_ID"),
-        "soundcloud_playlist_url": os.getenv("SOUNDCLOUD_PLAYLIST_URL"),
+    """Spotify/SoundCloud settings from .env (see config.py) — "" for anything not set up."""
+    s = SETTINGS
+    return {
+        "spotify_client_id":       s.spotify_client_id,
+        "spotify_client_secret":   s.spotify_client_secret,
+        "spotify_redirect_uri":    s.spotify_redirect_uri,
+        "spotify_playlist_id":     s.spotify_playlist_id,
+        "soundcloud_playlist_url": s.soundcloud_playlist_url,
     }
-    missing = [k for k, v in config.items() if not v]
-    if missing:
-        print(f"ERROR: Missing environment variables: {', '.join(missing)}")
-        sys.exit(1)
-    return config
+
+
+def cookie_opts():
+    """yt-dlp's cookie option when soundcloud.cookies exists (Go+ quality). Without it SoundCloud still works."""
+    return {"cookiefile": COOKIES_FILE} if os.path.exists(COOKIES_FILE) else {}
 
 
 # ---------------------------------------------------------------------------
@@ -170,6 +170,8 @@ def get_spotify(config, fail_fast=False):
     when that happens, discard the cached token and redo the browser login.
     fail_fast: only the saved login, no browser, no retries, 10s timeouts — raises instead of waiting
     (spotipy otherwise sleeps silently for minutes on a 429, or waits for a browser login)."""
+    if not (config.get("spotify_client_id") and config.get("spotify_client_secret")):
+        raise RuntimeError("no Spotify app keys (run crate init)")
     auth = SpotifyOAuth(
         client_id=config["spotify_client_id"],
         client_secret=config["spotify_client_secret"],
@@ -261,8 +263,8 @@ def fetch_soundcloud_tracks(url, cache_file=SC_CACHE_FILE):
 
     flat_opts = {
         **YTDLP_QUIET,
+        **cookie_opts(),
         "extract_flat": True,
-        "cookiefile": COOKIES_FILE,
     }
 
     # Step 1: Get the list of track IDs + URLs from the playlist (flat, one quick request)
@@ -297,7 +299,7 @@ def fetch_soundcloud_tracks(url, cache_file=SC_CACHE_FILE):
     # Step 2: Look up each new track individually to get full title + uploader + duration
     meta_opts = {
         **YTDLP_QUIET,
-        "cookiefile": COOKIES_FILE,
+        **cookie_opts(),
         # DRM-protected tracks have no downloadable formats, but their metadata is still needed
         # so download_track() can fall back to YouTube — without this they're silently dropped
         "ignore_no_formats_error": True,
@@ -693,7 +695,7 @@ def search_soundcloud(query):
     """Top SoundCloud result for query as a candidate list (with Go+ cookies, backoff on 429).
     Returns (candidates, hit_429, error): error is the exception when the search failed (DRM-locked top
     result, outdated yt-dlp…), else None."""
-    opts = {**YTDLP_QUIET, "cookiefile": COOKIES_FILE}
+    opts = {**YTDLP_QUIET, **cookie_opts()}
     hit_429 = False
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = None
@@ -888,7 +890,7 @@ def download_candidate(candidate, track, out_dir, use_cookies, tolerance=DURATIO
     """
     base_opts = {**YTDLP_QUIET, "format": "bestaudio/best", "noplaylist": True}
     if use_cookies:
-        base_opts["cookiefile"] = COOKIES_FILE
+        base_opts.update(cookie_opts())
     with yt_dlp.YoutubeDL(base_opts) as ydl:
         try:
             info = ydl.extract_info(candidate["url"], download=False)
@@ -1099,16 +1101,31 @@ def download_all(tracks, out_dir, archive_file, failed_file, sources_file=None, 
 
 
 def main():
+    settings = SETTINGS
+    if settings.spotify_playlist_id and not settings.has_spotify_keys:
+        print(red("ERROR: a Spotify playlist is set, but the Spotify app keys aren't (Client ID and Secret)."))
+        print(red("  Add them with: crate init"))
+        sys.exit(1)
+    if not settings.has_spotify and not settings.has_soundcloud:
+        print(red("ERROR: no playlist to sync. Add a Spotify or SoundCloud playlist with: crate init"))
+        sys.exit(1)
     config = load_config()
     os.makedirs(STAGING_DIR, exist_ok=True)
 
-    print("Fetching Spotify tracks...")
-    spotify_tracks = fetch_spotify_tracks(config, config["spotify_playlist_id"])
-    print(f"  {len(spotify_tracks)} tracks found")
+    spotify_tracks, sc_tracks = [], []
+    if settings.has_spotify:
+        print("Fetching Spotify tracks...")
+        spotify_tracks = fetch_spotify_tracks(config, config["spotify_playlist_id"])
+        print(f"  {len(spotify_tracks)} tracks found")
+    else:
+        print(grey("Spotify: no playlist set up (add one with crate init)"))
 
-    print("Fetching SoundCloud tracks...")
-    sc_tracks = fetch_soundcloud_tracks(config["soundcloud_playlist_url"])
-    print(f"  {len(sc_tracks)} tracks found")
+    if settings.has_soundcloud:
+        print("Fetching SoundCloud tracks...")
+        sc_tracks = fetch_soundcloud_tracks(config["soundcloud_playlist_url"])
+        print(f"  {len(sc_tracks)} tracks found")
+    else:
+        print(grey("SoundCloud: no playlist set up (add one with crate init)"))
 
     print("Merging and deduplicating...")
     all_tracks = deduplicate_tracks(spotify_tracks, sc_tracks)

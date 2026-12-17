@@ -15,9 +15,11 @@ import os
 import librosa
 import numpy as np
 
+from config import SETTINGS
+
 # --- Paths ---
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
-STAGING_DIR = os.path.expanduser("~/Desktop/Music/_staging/")
+STAGING_DIR = SETTINGS.staging_dir
 OUTPUT_CSV  = os.path.join(PROJECT_DIR, "analysis.csv")
 
 # --- Energy formula weights ---
