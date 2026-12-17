@@ -84,3 +84,36 @@ def test_cost_is_added_up(tmp_path, monkeypatch):
     run("x", SCHEMA, model="haiku", tools="", settings=load_settings({}))
     run("x", SCHEMA, model="haiku", tools="", settings=load_settings({}))
     assert claude_cli.spent == pytest.approx(0.75)
+
+
+def test_claude_is_told_there_is_no_input_so_it_never_waits_for_it(tmp_path, monkeypatch):
+    put_fake_claude(tmp_path / "bin", monkeypatch, [answer({"ok": "yes"})])
+    seen = {}
+    real = claude_cli.subprocess.run
+    monkeypatch.setattr(claude_cli.subprocess, "run", lambda *a, **k: seen.update(k) or real(*a, **k))
+    run("x", SCHEMA, model="haiku", tools="", settings=load_settings({}))
+    assert seen.get("stdin") == claude_cli.subprocess.DEVNULL
+
+
+def test_a_call_that_takes_too_long_stops_with_a_clear_message(tmp_path, monkeypatch):
+    put_fake_claude(tmp_path / "bin", monkeypatch, [answer({"ok": "yes"})])
+    monkeypatch.setenv("FAKE_CLAUDE_SLEEP", "3")
+    with pytest.raises(ClaudeError) as e:
+        run("x", SCHEMA, model="haiku", tools="", settings=load_settings({}), timeout=1, label="Reading your review sheet")
+    assert "Reading your review sheet took too long" in str(e.value)
+
+
+def test_the_spinner_shows_a_timer_and_ends_with_a_tick():
+    import io
+    from spinner import spinner
+    out = io.StringIO()
+    with spinner("Reading your review sheet", stream=out, enabled=True, interval=0.01):
+        import time
+        time.sleep(0.05)
+    text = out.getvalue()
+    assert "Reading your review sheet" in text and "0:00" in text
+    assert text.rstrip().endswith("✓ Reading your review sheet (0:00)")
+    quiet = io.StringIO()
+    with spinner("x", stream=quiet, enabled=False):
+        pass
+    assert quiet.getvalue() == ""

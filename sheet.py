@@ -17,15 +17,16 @@ TITLE = "crate — sort review"
 HEADER = ["File", "Suggested", "Sure", "Why", "My pick", "OK"]
 RANGE = "A2:F2000"
 TICKED = ("true", "x", "✓", "✔", "yes", "y", "1")
+TIMEOUT = 120  # seconds: reading or writing the sheet takes ~15s
 
 
 def url(sheet_id):
     return f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit"
 
 
-def _run(prompt, schema, allowed, settings):
+def _run(prompt, schema, allowed, settings, label):
     return claude_cli.run(prompt, schema, model=MODEL, tools="ToolSearch", allowed=allowed, strict_mcp=False,
-                          settings=settings)
+                          settings=settings, timeout=TIMEOUT, label=label)
 
 
 def create(settings):
@@ -38,7 +39,7 @@ def create(settings):
         "the first row if you can. Reply with the spreadsheet id, its URL, and whether the checkboxes worked.",
         {"type": "object", "properties": {"id": {"type": "string"}, "url": {"type": "string"},
                                            "checkboxes": {"type": "boolean"}}, "required": ["id", "url", "checkboxes"]},
-        [CREATE_FILE, SHEETS], settings)
+        [CREATE_FILE, SHEETS], settings, "Creating your Google Sheet")
     if not out.get("id"):
         raise claude_cli.ClaudeError("the Google Sheet couldn't be created")
     return out["id"]
@@ -54,11 +55,12 @@ def _row(cells):
 def read(settings):
     out = _run(
         f"Read the range {RANGE} of the first sheet of Google Sheets spreadsheet {settings.sheet_id} with get_values. "
-        f"Reply with every non-empty row, copying each cell's text exactly (columns: {', '.join(HEADER)}).",
+        "Skip every row whose File (column A) is empty: unused rows only hold an unticked box. Reply with the other "
+        f"rows, copying each cell's text exactly (columns: {', '.join(HEADER)}).",
         {"type": "object", "properties": {"rows": {"type": "array", "items": {"type": "array",
                                                                             "items": {"type": "string"}}}},
          "required": ["rows"]},
-        [SHEETS], settings)
+        [SHEETS], settings, "Reading your review sheet")
     rows = []
     for cells in out.get("rows", []):
         if not cells or not str(cells[0]).strip() or [str(c).strip() for c in cells[:2]] == HEADER[:2]:
@@ -78,6 +80,6 @@ def write(settings, rows):
         f"{json.dumps(values, ensure_ascii=False)} ." if values else ".") +
         " Reply with the number of rows written.",
         {"type": "object", "properties": {"written": {"type": "integer"}}, "required": ["written"]},
-        [SHEETS], settings)
+        [SHEETS], settings, "Saving to your review sheet")
     if values and out.get("written") != len(values):
         raise claude_cli.ClaudeError(f"the sheet was only partly updated ({out.get('written')} of {len(values)} rows)")

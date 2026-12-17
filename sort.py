@@ -140,7 +140,8 @@ def suggest_flow(mode, settings):
     if mode == "genre":
         _note_cost_once(settings)
         print(f"Suggesting genres for {len(new)} new track{'s' if len(new) != 1 else ''}…")
-        added, error = genre.suggest(new, settings, progress=lambda m: print(grey(m)))
+        # in a terminal the spinner shows each step; in logs, one line per step
+        added, error = genre.suggest(new, settings, progress=lambda m: None if sys.stdout.isatty() else print(grey(m)))
     else:
         print(f"Scoring the energy of {len(new)} new track{'s' if len(new) != 1 else ''}…")
         try:

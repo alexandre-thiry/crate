@@ -12,9 +12,13 @@ import sys
 SCRIPT = r'''#!/usr/bin/env python3
 import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
+import time
+null = os.stat(os.devnull)
+stdin = os.fstat(0)
 with open(os.path.join(here, "calls.jsonl"), "a") as f:
-    f.write(json.dumps({"args": sys.argv[1:], "api_key": os.environ.get("ANTHROPIC_API_KEY"),
-                        "cwd": os.getcwd()}) + "\n")
+    f.write(json.dumps({"args": sys.argv[1:], "api_key": os.environ.get("ANTHROPIC_API_KEY"), "cwd": os.getcwd(),
+                        "stdin_is_null": (stdin.st_dev, stdin.st_ino) == (null.st_dev, null.st_ino)}) + "\n")
+time.sleep(float(os.environ.get("FAKE_CLAUDE_SLEEP", "0")))
 replies = json.load(open(os.path.join(here, "replies.json")))
 n = sum(1 for _ in open(os.path.join(here, "calls.jsonl"))) - 1
 reply = replies[min(n, len(replies) - 1)]

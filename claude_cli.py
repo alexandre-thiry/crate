@@ -11,11 +11,13 @@ import os
 import shutil
 import subprocess
 import tempfile
+from contextlib import nullcontext
 
 from config import PROJECT_DIR, SETTINGS
+from spinner import spinner
 
 INSTALL_HINT = "install it from https://code.claude.com, or turn genre sorting off with crate init"
-TIMEOUT = 900  # seconds per call
+TIMEOUT = 900  # seconds per call (web lookups for 20 tracks can take several minutes)
 spent = 0.0    # usage of this run in dollars, as Claude Code reports it
 
 
@@ -27,9 +29,13 @@ def available():
     return shutil.which("claude") is not None
 
 
-def run(prompt, schema, *, model, tools, allowed=(), strict_mcp=True, settings=None):
+def _duration(seconds):
+    return f"{seconds // 60} minutes" if seconds >= 60 else f"{seconds} seconds"
+
+
+def run(prompt, schema, *, model, tools, allowed=(), strict_mcp=True, settings=None, timeout=TIMEOUT, label=None):
     """One `claude -p` call. Returns the answer matching `schema` (a dict), or raises ClaudeError.
-    strict_mcp: load no connectors (web-only calls stay small and cheap)."""
+    strict_mcp: load no connectors (web-only calls stay small and cheap). label: shown with a spinner and timer."""
     global spent
     if not available():
         raise ClaudeError(f"Claude Code isn't installed: {INSTALL_HINT}")
@@ -44,11 +50,13 @@ def run(prompt, schema, *, model, tools, allowed=(), strict_mcp=True, settings=N
     if settings.anthropic_api_key:
         env["ANTHROPIC_API_KEY"] = settings.anthropic_api_key
     try:
-        # run outside the project folder so the project's own notes for Claude aren't loaded into every call
-        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=TIMEOUT,
-                              cwd=tempfile.gettempdir())
+        # run outside the project folder so the project's own notes for Claude aren't loaded into every call;
+        # no input (otherwise Claude Code waits 3s for some)
+        with spinner(label) if label else nullcontext():
+            proc = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout,
+                                  stdin=subprocess.DEVNULL, cwd=tempfile.gettempdir())
     except subprocess.TimeoutExpired:
-        raise ClaudeError(f"Claude Code took longer than {TIMEOUT // 60} minutes")
+        raise ClaudeError(f"{label or 'Claude Code'} took too long (over {_duration(timeout)})")
     except OSError as e:
         raise ClaudeError(f"Claude Code couldn't start: {e}")
     try:

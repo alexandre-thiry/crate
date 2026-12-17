@@ -161,9 +161,10 @@ def suggest(names, settings, history=None, progress=print):
     for start in range(0, len(pending), BATCH):
         chunk = pending[start:start + BATCH]
         progress(f"  asking Claude about {start + 1}–{start + len(chunk)} of {len(pending)}…")
+        label = f"Claude is looking up tracks {start + 1}–{start + len(chunk)} of {len(pending)} (a few minutes)"
         try:
             answer = claude_cli.run(build_prompt(chunk, folders, prefs), SCHEMA, model=MODEL,
-                                    tools=",".join(WEB_TOOLS), allowed=WEB_TOOLS, settings=settings)
+                                    tools=",".join(WEB_TOOLS), allowed=WEB_TOOLS, settings=settings, label=label)
         except claude_cli.ClaudeError as e:
             error = e
             break

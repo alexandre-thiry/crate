@@ -64,3 +64,20 @@ def test_a_partly_written_sheet_is_an_error(tmp_path, monkeypatch):
 
 def test_link():
     assert sheet.url("abc123") == "https://docs.google.com/spreadsheets/d/abc123/edit"
+
+
+def test_reading_only_asks_for_rows_with_a_file_name_and_has_a_short_time_limit(tmp_path, monkeypatch):
+    d = put_fake_claude(tmp_path / "bin", monkeypatch, [answer({"rows": []})])
+    seen = {}
+    real_run = sheet.claude_cli.run
+    monkeypatch.setattr(sheet.claude_cli, "run", lambda *a, **k: seen.update(k) or real_run(*a, **k))
+    sheet.read(S)
+    prompt = _args(d)[1]
+    assert "File (column A) is empty" in prompt
+    assert seen["timeout"] == sheet.TIMEOUT <= 180 and seen["label"] == "Reading your review sheet"
+
+
+def test_empty_tick_box_rows_are_ignored(tmp_path, monkeypatch):
+    rows = [["", "", "", "", "", "FALSE"]] * 500 + [["A - X.mp3", "House/Tech House", "high", "why", "", "TRUE"]]
+    put_fake_claude(tmp_path / "bin", monkeypatch, [answer({"rows": rows})])
+    assert [r.file for r in sheet.read(S)] == ["A - X.mp3"]
