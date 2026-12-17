@@ -191,3 +191,10 @@ def test_apply_files_a_ticked_row_whose_name_the_sheet_retyped(lib, monkeypatch)
     monkeypatch.setattr(sort.sheet, "write", lambda s, rows: saved.append(rows))
     assert sort.apply_flow(_settings(lib, REVIEW="sheet", SHEET_ID="abc")) == 0
     assert (lib / "House" / "Tech House" / "Don’t Stop.m4a").exists()
+
+
+def test_ctrl_c_during_suggestions_still_saves_what_was_done(lib, monkeypatch, capsys):
+    _fake_genre(monkeypatch, error=ClaudeError("stopped with Ctrl+C"))
+    assert sort.suggest_flow("genre", _settings(lib)) == 1
+    assert len(review.read_file(review.REVIEW_FILE)) == 6
+    assert "stopped with Ctrl+C" in capsys.readouterr().out

@@ -168,6 +168,9 @@ def suggest(names, settings, history=None, progress=print):
         except claude_cli.ClaudeError as e:
             error = e
             break
+        except KeyboardInterrupt:  # keep the groups already done; crate sort saves them
+            error = claude_cli.ClaudeError("stopped with Ctrl+C")
+            break
         asked = {name_key(name): name for name, _, _ in chunk}
         for item in answer.get("rows", []):
             name = asked.get(name_key(item.get("file") or ""))

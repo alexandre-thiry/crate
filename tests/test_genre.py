@@ -139,3 +139,18 @@ def test_an_answer_with_the_name_retyped_slightly_differently_still_counts(tmp_p
     put_fake_claude(tmp_path / "bin", monkeypatch, [answer(_rows([retyped]))])
     rows, error = genre.suggest([staged], s, history={}, progress=lambda m: None)
     assert error is None and [r.file for r in rows] == [staged]
+
+
+def test_ctrl_c_keeps_the_groups_already_done(tmp_path, monkeypatch):
+    names = [f"T{i:02} - A{i}.mp3" for i in range(25)]
+    s = _staging(tmp_path, names)
+    calls_made = []
+
+    def fake_run(prompt, schema, **kwargs):
+        calls_made.append(1)
+        if len(calls_made) == 2:
+            raise KeyboardInterrupt
+        return _rows(names[:20])
+    monkeypatch.setattr(genre.claude_cli, "run", fake_run)
+    rows, error = genre.suggest(names, s, history={}, progress=lambda m: None)
+    assert len(rows) == 20 and "Ctrl+C" in str(error)
