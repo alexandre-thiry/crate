@@ -181,7 +181,7 @@ def step_spotify(a):
         print(grey("  (Spotify links in crate grab still work if you add the app keys later with crate init.)"))
         return
     while True:
-        text = ui.ask_text("Spotify playlist link (Share → Copy link)", a.get("SPOTIFY_PLAYLIST_ID", ""))
+        text = ui.ask_text("Spotify playlist link (Share → Copy link)", a.get("SPOTIFY_PLAYLIST_ID", ""), hidden=True)
         playlist = spotify_playlist_id(text)
         if playlist:
             a["SPOTIFY_PLAYLIST_ID"] = playlist
@@ -189,7 +189,7 @@ def step_spotify(a):
         print(red("  That isn't a Spotify playlist link (it looks like https://open.spotify.com/playlist/…)."))
     if not a.get("SPOTIFY_CLIENT_ID"):
         print(SPOTIFY_HELP)
-    a["SPOTIFY_CLIENT_ID"] = ui.ask_text("Spotify app Client ID", a.get("SPOTIFY_CLIENT_ID", ""))
+    a["SPOTIFY_CLIENT_ID"] = ui.ask_text("Spotify app Client ID", a.get("SPOTIFY_CLIENT_ID", ""), hidden=True)
     secret = ui.ask_secret("Spotify app Client Secret (hidden while you type)", bool(a.get("SPOTIFY_CLIENT_SECRET")))
     if secret:
         a["SPOTIFY_CLIENT_SECRET"] = secret
@@ -200,7 +200,7 @@ def step_soundcloud(a):
         a["SOUNDCLOUD_PLAYLIST_URL"] = ""
         return
     while True:
-        text = ui.ask_text("SoundCloud playlist link", a.get("SOUNDCLOUD_PLAYLIST_URL", ""))
+        text = ui.ask_text("SoundCloud playlist link", a.get("SOUNDCLOUD_PLAYLIST_URL", ""), hidden=True)
         if soundcloud_playlist_ok(text):
             a["SOUNDCLOUD_PLAYLIST_URL"] = text.strip()
             break
@@ -301,15 +301,16 @@ STEPS = [step_music, step_spotify, step_soundcloud, step_claude, step_sort, step
 
 def summary_items(a):
     claude = {"account": "yes (Claude account)", "api": "yes (API key)", "none": "no"}.get(a.get("_claude"), "no")
-    spotify = a.get("SPOTIFY_PLAYLIST_ID") or "off"
+    spotify = "off"  # playlist links and app keys are never shown on screen
     if a.get("SPOTIFY_PLAYLIST_ID"):
-        spotify += " (app keys ✓)" if a.get("SPOTIFY_CLIENT_ID") and a.get("SPOTIFY_CLIENT_SECRET") else " (app keys missing)"
+        keys = a.get("SPOTIFY_CLIENT_ID") and a.get("SPOTIFY_CLIENT_SECRET")
+        spotify = "set ✓ (app keys ✓)" if keys else "set ✓ (app keys missing)"
     review = {"sheet": "Google Sheet", "file": "text file"}.get(a.get("REVIEW"), "text file")
     shell = {"set": "already set up", "add": "add it", "skip": "don't add"}.get(a.get("_shell"), "")
     return [
         ("Music folder", a.get("MUSIC_DIR", ""), [step_music]),
         ("Spotify playlist", spotify, [step_spotify]),
-        ("SoundCloud playlist", a.get("SOUNDCLOUD_PLAYLIST_URL") or "off", [step_soundcloud]),
+        ("SoundCloud playlist", "set ✓" if a.get("SOUNDCLOUD_PLAYLIST_URL") else "off", [step_soundcloud]),
         ("Claude Code", claude, [step_claude, step_sort, step_genres, step_review]),
         ("Sorting", a.get("SORT_MODE", "none"), [step_sort, step_genres, step_review]),
         ("Genre folders", (a.get("GENRE_DIRS") or "—").replace("|", ", "), [step_genres]),

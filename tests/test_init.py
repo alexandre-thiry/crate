@@ -152,3 +152,23 @@ def test_choosing_the_sheet_again_can_make_a_new_one(monkeypatch):
     picks = iter([0, 0])  # Google Sheet, then "Keep using it"
     init.step_review(a)
     assert a["SHEET_ID"] == "brand-new"
+
+
+PRIVATE = {"SPOTIFY_PLAYLIST_ID": "37i9dQZF1DXcBWIGoYBM5M", "SPOTIFY_CLIENT_ID": "clientid123456",
+           "SPOTIFY_CLIENT_SECRET": "secret987", "SOUNDCLOUD_PLAYLIST_URL": "https://soundcloud.com/me/sets/x/s-PRIVATE"}
+
+
+def test_saved_playlists_and_app_keys_never_appear_on_screen(monkeypatch, capsys):
+    shown = []
+    monkeypatch.setattr(init.ui, "interactive", lambda: False)
+    monkeypatch.setattr("builtins.input", lambda prompt="": shown.append(prompt) or ("1" if "Choose" in prompt else ""))
+    monkeypatch.setattr(init.ui.getpass, "getpass", lambda prompt="": shown.append(prompt) or "")
+    a = dict(PRIVATE)
+    init.step_spotify(a)
+    init.step_soundcloud(a)
+    items = init.summary_items({**a, "MUSIC_DIR": "~/Desktop/Music", "_claude": "account"})
+    screen = "\n".join(shown) + capsys.readouterr().out + "\n".join(f"{l}: {v}" for l, v, _ in items)
+    for value in PRIVATE.values():
+        assert value not in screen
+    assert {k: a[k] for k in PRIVATE} == PRIVATE  # Enter kept every saved value
+    assert "~/Desktop/Music" in screen  # the music folder is just a path: still shown

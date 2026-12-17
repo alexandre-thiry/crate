@@ -220,9 +220,9 @@ def pick_tree(title, nodes, ticked):
     return _screen(title, "↑↓ move · space tick · enter done", tree.lines, lambda: tree.cursor, on_key)
 
 
-def ask_text(title, current=""):
-    """A typed answer; Enter keeps the current one."""
-    shown = f" [{current}]" if current else ""
+def ask_text(title, current="", hidden=False):
+    """A typed answer; Enter keeps the current one. hidden: don't show the saved value (links, IDs)."""
+    shown = (" [saved ✓, Enter keeps it]" if hidden else f" [{current}]") if current else ""
     answer = _ask(f"\n{_c('1', title)}{shown}\n> ").strip()
     return answer or current
 

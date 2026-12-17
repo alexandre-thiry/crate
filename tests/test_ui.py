@@ -111,3 +111,10 @@ def test_arrow_keys_work_in_both_terminal_modes(keys, expected):
             pass
     want = getattr(curses, expected) if isinstance(expected, str) else expected
     assert ui._read_key(Screen()) == want
+
+
+def test_a_hidden_saved_answer_is_not_shown_but_enter_keeps_it(monkeypatch):
+    prompts = []
+    monkeypatch.setattr("builtins.input", lambda prompt="": prompts.append(prompt) or "")
+    assert ui.ask_text("Spotify playlist link", "37i9dQZF1DXcBWIGoYBM5M", hidden=True) == "37i9dQZF1DXcBWIGoYBM5M"
+    assert "37i9dQZF1DXcBWIGoYBM5M" not in prompts[0] and "saved" in prompts[0]
