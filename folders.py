@@ -66,6 +66,11 @@ def flatten(nodes):
     return out
 
 
+def leaves(node):
+    """The deepest folders inside a node (the node itself when it has none)."""
+    return _leaves(node)
+
+
 def _leaves(node):
     return [node] if not node.children else [leaf for c in node.children for leaf in _leaves(c)]
 
