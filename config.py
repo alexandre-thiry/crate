@@ -58,7 +58,16 @@ class Settings:
         return bool(self.soundcloud_playlist_url)
 
 
+_QUOTED = re.compile(r"""^("(?:[^"\\]|\\.)*"|'[^']*')\s*(?:#.*)?$""")
+
+
 def _unquote(value):
+    """A .env value as python-dotenv reads it: quotes removed, or a trailing " # comment" dropped."""
+    m = _QUOTED.match(value)
+    if m:
+        value = m.group(1)
+    else:
+        value = re.sub(r"\s+#.*$", "", value)
     if len(value) >= 2 and value[0] == value[-1] == '"':
         return re.sub(r'\\(["\\])', r"\1", value[1:-1])
     if len(value) >= 2 and value[0] == value[-1] == "'":

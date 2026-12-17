@@ -63,6 +63,19 @@ def test_read_env_comments_quotes(tmp_path):
     assert read_env(str(tmp_path / "missing")) == {}
 
 
+def test_read_env_drops_trailing_comments_like_python_dotenv_did(tmp_path):
+    # an .env that worked before (python-dotenv) must give the same values
+    p = tmp_path / ".env"
+    p.write_text("SPOTIFY_REDIRECT_URI=http://127.0.0.1:8888/callback  # the app's redirect\n"
+                 'SPOTIFY_CLIENT_SECRET="abc def" # quoted\n'
+                 "SOUNDCLOUD_PLAYLIST_URL='https://soundcloud.com/me/sets/house'\t# main\n"
+                 "KEPT=abc#def\n")
+    assert read_env(str(p)) == {"SPOTIFY_REDIRECT_URI": "http://127.0.0.1:8888/callback",
+                                "SPOTIFY_CLIENT_SECRET": "abc def",
+                                "SOUNDCLOUD_PLAYLIST_URL": "https://soundcloud.com/me/sets/house",
+                                "KEPT": "abc#def"}
+
+
 def test_write_env_keeps_unknown_keys_and_comments(tmp_path):
     p = tmp_path / ".env"
     p.write_text("# mine\nSPOTIFY_CLIENT_ID=old\nOTHER=keep\n")
