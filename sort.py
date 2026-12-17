@@ -82,7 +82,7 @@ def _note_cost_once(settings):
     if os.path.exists(COST_NOTED):
         return
     paying = "your Anthropic API credits" if settings.anthropic_api_key else "your Claude plan's usage"
-    print(grey(f"Note: genre sorting uses {paying} (about a cent per track, less when your history decides)."))
+    print(grey(f"Note: genre sorting uses {paying}: about 4 cents per track Claude looks up (tracks your history decides are free)."))
     print(grey("      Claude usage is shown at the end of each run."))
     open(COST_NOTED, "w").close()
 

@@ -118,10 +118,12 @@ def build_prompt(tracks, folders, prefs):
         "2. Look the track up on the web: Beatport's genre first (the most reliable for electronic music),",
         "   then Spotify, Discogs or the label.",
         "3. Only if the web gives nothing, use what you know.",
+        "Be quick: at most 2 web searches per track. If a page won't open, use the search results' text.",
         'If it fits none of the folders (pop, rap, another genre this DJ doesn\'t sort here), answer "skip".', "",
         f"The DJ's preferences: {prefs or 'none'}", "",
-        "For each track answer: file (exactly as given), target, sure (high/medium/low), and why: a few words",
-        'naming the source, e.g. "Beatport: Afro House". File names are usually "Title - Artist".', "",
+        "For each track answer: file (exactly as given), target, sure (high/medium/low), and why: at most 6",
+        'words naming the source, e.g. "Beatport: Afro House" or "Discogs: Garage House".',
+        'File names are usually "Title - Artist".', "",
         "Tracks:",
     ]
     for i, (name, artists, counts) in enumerate(tracks, 1):
