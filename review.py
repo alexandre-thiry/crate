@@ -33,6 +33,11 @@ class Row:
     why: str = ""
     ok: bool = False      # ticked: file it on the next `crate sort apply`
     problem: str = ""     # why the last apply couldn't file it
+    pick: str = ""        # your own choice ("My pick" in the sheet); wins over target
+
+    @property
+    def final(self):
+        return self.pick or self.target
 
 
 def _note(row):
@@ -46,13 +51,13 @@ def format_text(rows):
     width = max((len(r.file) for r in rows), default=0)
     lines = []
     for r in rows:
-        line = f"[{'x' if r.ok else ' '}] {r.file.ljust(width)}  →  {r.target}"
+        line = f"[{'x' if r.ok else ' '}] {r.file.ljust(width)}  →  {r.final}"
         note = _note(r)
         lines.append(f"{line}   # {note}" if note else line)
     return HEADER + "\n" + "\n".join(lines) + "\n"
 
 
-def _parse_note(note):
+def parse_note(note):
     parts = [p.strip() for p in (note or "").split(" · ") if p.strip()]
     sure = parts.pop(0) if parts and parts[0] in SURE_VALUES else ""
     problem = next((p[1:].strip() for p in parts if p.startswith("⚠")), "")
@@ -65,7 +70,7 @@ def parse_text(text):
     for line in text.splitlines():
         m = _ROW.match(line)
         if m:
-            sure, why, problem = _parse_note(m.group("note"))
+            sure, why, problem = parse_note(m.group("note"))
             rows.append(Row(m.group("file"), m.group("target").strip(), sure, why,
                             ok=m.group("tick").lower() == "x", problem=problem))
     return rows

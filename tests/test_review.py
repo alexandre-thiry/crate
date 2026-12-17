@@ -52,3 +52,9 @@ def test_review_file_written_read_and_removed_when_empty(tmp_path):
     assert read_file(path) == ROWS
     write_file(path, [])
     assert not os.path.exists(path)
+
+
+def test_your_own_pick_wins_and_shows_in_the_text_file():
+    row = Row("A - B.mp3", "House/Tech House", "high", "Beatport", pick="Afro House")
+    assert row.final == "Afro House" and Row("A - B.mp3", "skip").final == "skip"
+    assert "→  Afro House" in format_text([row])
