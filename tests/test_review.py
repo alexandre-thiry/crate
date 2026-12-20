@@ -3,7 +3,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from review import Row, cleanup, format_text, new_files, parse_text, read_file, write_file
+from core.review import Row, cleanup, format_text, new_files, parse_text, read_file, write_file
 
 ROWS = [
     Row("Talking To Myself - Max Dean.mp3", "House/Tech House", "high", "Beatport: Tech House"),

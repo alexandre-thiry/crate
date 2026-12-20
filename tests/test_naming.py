@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from naming import Name, sc_name, swap_parts, yt_name
+from core.naming import Name, sc_name, swap_parts, yt_name
 
 
 def stub(pairs):
@@ -93,7 +93,7 @@ def test_uploader_credit_in_brackets_marks_the_track_side(uploader, title, expec
 
 
 def test_mashup_and_flip_are_version_labels():
-    from naming import is_version_label
+    from core.naming import is_version_label
     assert is_version_label("SILVA Extended Mashup") and is_version_label("Tom Flip")
     assert sc_name("SILVA", "Show Me Love x Free Your Mind - SILVA Extended Mashup", [], exists=stub(set())) == \
         Name("SILVA", "Show Me Love x Free Your Mind - SILVA Extended Mashup", False)

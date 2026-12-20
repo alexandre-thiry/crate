@@ -19,15 +19,15 @@ import subprocess
 import sys
 from dataclasses import replace
 
-import claude_cli
-import energy
-import genre
-import review
-import sheet
-from colors import green, grey, red
-from config import PROJECT_DIR, SETTINGS
-from filing import ENERGY_LEVELS, file_track
-from folders import genre_folders, resolve, staged_tracks, uncovered
+from core import claude_cli
+from core import energy
+from core import genre
+from core import review
+from core import sheet
+from core.colors import green, grey, red
+from core.config import PROJECT_DIR, SETTINGS
+from core.filing import ENERGY_LEVELS, file_track
+from core.folders import genre_folders, resolve, staged_tracks, uncovered
 
 COST_NOTED = os.path.join(PROJECT_DIR, ".crate-cost-noted")
 MODES = ("genre", "energy")

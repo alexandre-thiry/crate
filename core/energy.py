@@ -4,7 +4,7 @@ Energy suggestions for staged tracks: the analysis in analyze.py (needs librosa,
 scores each track 0–100 → peak (≥ 70), warm up (59–69) or closing (< 59).
 """
 
-from review import Row
+from .review import Row
 
 PEAK_THRESHOLD = 70.0
 CLOSING_THRESHOLD = 59.0

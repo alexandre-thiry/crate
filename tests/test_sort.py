@@ -5,12 +5,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-import claude_cli
-import review
+from core import claude_cli
+from core import review
 import sort
-from claude_cli import ClaudeError
-from config import load_settings
-from review import Row
+from core.claude_cli import ClaudeError
+from core.config import load_settings
+from core.review import Row
 
 
 def test_parse_args():

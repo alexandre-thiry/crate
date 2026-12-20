@@ -13,8 +13,8 @@ import subprocess
 import tempfile
 from contextlib import nullcontext
 
-from config import PROJECT_DIR, SETTINGS
-from spinner import spinner
+from .config import PROJECT_DIR, SETTINGS
+from .spinner import spinner
 
 INSTALL_HINT = "install it from https://code.claude.com, or turn genre sorting off with crate init"
 TIMEOUT = 900  # seconds per call (web lookups for 20 tracks can take several minutes)

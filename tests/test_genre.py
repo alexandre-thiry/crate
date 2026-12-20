@@ -9,11 +9,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 from mutagen.id3 import ID3, TPE1
 
-import genre
-from claude_cli import ClaudeError
-from config import load_settings
+from core import genre
+from core.claude_cli import ClaudeError
+from core.config import load_settings
 from fake_claude import answer, calls, put_fake_claude
-from review import Row
+from core.review import Row
 
 FOLDERS = ["House/Afro House", "House/Tech House"]
 

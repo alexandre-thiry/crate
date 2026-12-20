@@ -9,7 +9,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, replace
 
-from config import PROJECT_DIR
+from .config import PROJECT_DIR
 
 REVIEW_FILE = os.path.join(PROJECT_DIR, "sort_review.txt")
 SURE_VALUES = ("high", "medium", "low")

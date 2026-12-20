@@ -14,7 +14,7 @@ import os
 import subprocess
 import sys
 
-from config import SETTINGS
+from core.config import SETTINGS
 from update import prompt_ytdlp_update
 
 PYTHON = sys.executable

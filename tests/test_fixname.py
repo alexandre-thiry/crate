@@ -3,7 +3,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import guesses
+from core import guesses
 
 
 def test_add_numbers_from_one(tmp_path):
@@ -47,7 +47,7 @@ import pytest
 from mutagen.id3 import ID3, COMM, TIT2, TPE1
 
 from helpers_wav import make_wav
-from wavtags import read_info
+from core.wavtags import read_info
 
 POPS_TITLE = "ANOTR X 54 Ultra vs Peggy Gou (DJ Pops Mashup)"
 POPS_ARTIST = "Talk To You x NaNaNa"

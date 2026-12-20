@@ -7,8 +7,8 @@ Columns: File | Suggested | Sure | Why | My pick | OK (checkboxes).
 
 import json
 
-import claude_cli
-from review import Row, parse_note
+from . import claude_cli
+from .review import Row, parse_note
 
 MODEL = "haiku"
 SHEETS = "mcp__claude_ai_Google_Sheets"

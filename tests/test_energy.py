@@ -6,9 +6,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-import energy
-from config import load_settings
-from review import Row
+from core import energy
+from core.config import load_settings
+from core.review import Row
 
 
 def test_levels_follow_the_thresholds():

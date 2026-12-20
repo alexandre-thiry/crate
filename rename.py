@@ -19,7 +19,7 @@ import re
 from mutagen.id3 import ID3, ID3NoHeaderError
 from mutagen.wave import WAVE
 
-from config import SETTINGS
+from core.config import SETTINGS
 
 MUSIC_DIR = SETTINGS.music_dir
 AUDIO_EXTS = {".mp3", ".wav"}

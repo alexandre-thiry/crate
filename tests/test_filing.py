@@ -8,10 +8,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mutagen.id3 import ID3
 from mutagen.wave import WAVE
 
-from config import load_settings
-from filing import file_track
+from core.config import load_settings
+from core.filing import file_track
 from helpers_wav import make_wav
-from wavtags import read_info
+from core.wavtags import read_info
 
 
 def _mp3(path):

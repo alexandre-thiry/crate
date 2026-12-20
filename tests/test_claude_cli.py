@@ -5,9 +5,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-import claude_cli
-from claude_cli import ClaudeError, available, run
-from config import load_settings
+from core import claude_cli
+from core.claude_cli import ClaudeError, available, run
+from core.config import load_settings
 from fake_claude import answer, calls, put_fake_claude
 
 SCHEMA = {"type": "object", "properties": {"ok": {"type": "string"}}, "required": ["ok"]}
@@ -105,7 +105,7 @@ def test_a_call_that_takes_too_long_stops_with_a_clear_message(tmp_path, monkeyp
 
 def test_the_spinner_shows_a_timer_and_ends_with_a_tick():
     import io
-    from spinner import spinner
+    from core.spinner import spinner
     out = io.StringIO()
     with spinner("Reading your review sheet", stream=out, enabled=True, interval=0.01):
         import time

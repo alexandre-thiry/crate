@@ -15,7 +15,7 @@ import os
 import librosa
 import numpy as np
 
-from config import SETTINGS
+from core.config import SETTINGS
 
 # --- Paths ---
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))

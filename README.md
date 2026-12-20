@@ -20,7 +20,6 @@ genre folders each new track belongs in. You approve the suggestions in a Google
 - [Commands](#commands)
 - [How it works](#how-it-works)
 - [Configuration](#configuration)
-- [Project structure](#project-structure)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
 - [Privacy and costs](#privacy-and-costs)
@@ -170,42 +169,6 @@ Other files crate keeps in its folder, none of them shared through git:
 | `sort_review.txt`, `genre_prefs.md` | The text review list and your genre rules for Claude |
 | `analysis.csv` | Energy scores (also a cache) |
 | `soundcloud.cookies`, `.cache` | Your SoundCloud Go+ login and your Spotify login |
-
-## Project structure
-
-```
-crate/
-├── init.py              # interactive setup (python3 init.py / crate init)
-├── run.py               # crate run: update check → sync → sort
-├── sync.py              # crate sync: fetch playlists, search, verify, download, tag
-├── grab.py              # crate grab: download a track or playlist from a link
-├── sort.py              # crate sort / crate sort apply
-├── analyze.py           # energy analysis (energy mode)
-├── fixname.py           # crate fixname: fix guessed names
-├── rename.py            # crate rename: rename files from their tags
-├── update.py            # crate update: dependency updates + yt-dlp smoke test
-├── help.py              # crate help: the full reference
-│
-├── config.py            # settings from .env
-├── folders.py           # finds genre folders in any library layout
-├── genre.py             # genre suggestions (your history, then Claude)
-├── energy.py            # energy suggestions
-├── review.py            # the review list (text file)
-├── sheet.py             # the review list as a Google Sheet
-├── filing.py            # moves ticked tracks and writes their genre tag
-├── claude_cli.py        # runs Claude Code with only the tools each step needs
-├── naming.py            # file naming rules
-├── wavtags.py           # WAV tags that rekordbox reads
-├── guesses.py           # the guessed-names list
-├── ui.py                # setup menus and the folder tree picker
-├── colors.py            # terminal colours
-├── spinner.py           # spinner with a timer for slow steps
-│
-├── requirements.txt         # core libraries
-├── requirements-energy.txt  # librosa, only for energy mode
-├── tests/                   # pytest suite (fake_claude.py stands in for Claude Code)
-└── .github/workflows/       # runs the tests on every push
-```
 
 ## Development
 

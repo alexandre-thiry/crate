@@ -6,11 +6,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-import sheet
-from claude_cli import ClaudeError
-from config import load_settings
+from core import sheet
+from core.claude_cli import ClaudeError
+from core.config import load_settings
 from fake_claude import answer, calls, put_fake_claude
-from review import Row
+from core.review import Row
 
 S = load_settings({"REVIEW": "sheet", "SHEET_ID": "abc123"})
 

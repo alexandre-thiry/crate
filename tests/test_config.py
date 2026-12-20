@@ -4,7 +4,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from config import current_settings, load_settings, read_env, write_env
+from core.config import current_settings, load_settings, read_env, write_env
 
 HOME = os.path.expanduser("~")
 

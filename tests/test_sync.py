@@ -420,7 +420,7 @@ def test_write_tags_wav_sets_id3_and_info(tmp_path):
     from mutagen.wave import WAVE
     from helpers_wav import make_wav
     from sync import write_tags
-    from wavtags import read_info
+    from core.wavtags import read_info
     p = make_wav(tmp_path / "t.wav")
     write_tags(p, "Swissknife", "Memories x PIB", comment="https://soundcloud.com/x | original")
     tags = WAVE(p).tags
@@ -450,7 +450,7 @@ def test_set_title_artist_keeps_comment(tmp_path):
 def test_set_title_artist_wav_updates_info(tmp_path):
     from helpers_wav import make_wav
     from sync import set_title_artist
-    from wavtags import read_info
+    from core.wavtags import read_info
     p = make_wav(tmp_path / "t.wav", info={"ICMT": " /* Peak Time */"})
     set_title_artist(p, "Vanco & Aya", "Ma Tnsani Yalla Habibi")
     assert read_info(p) == {"ICMT": " /* Peak Time */", "INAM": "Ma Tnsani Yalla Habibi", "IART": "Vanco & Aya"}
@@ -479,7 +479,7 @@ def no_spotify(monkeypatch):
 
 
 def test_pick_name_spotify_name_wins(no_spotify):
-    from naming import Name
+    from core.naming import Name
     from sync import Track, pick_name
     t = Track("Defected Records - Solardo - Forever", 300, "soundcloud", spotify_name="Solardo - Forever",
               sc_uploader="Defected Records", sc_title="Solardo - Forever")
@@ -488,7 +488,7 @@ def test_pick_name_spotify_name_wins(no_spotify):
 
 
 def test_pick_name_ytmusic_credit_for_sc_track(no_spotify):
-    from naming import Name
+    from core.naming import Name
     from sync import Track, pick_name
     t = Track("nickcurly - A Little Conversation (Franky Rizardo Remix)", 202, "soundcloud", sc_uploader="nickcurly",
               sc_title="A Little Conversation (Franky Rizardo Remix)")
@@ -498,7 +498,7 @@ def test_pick_name_ytmusic_credit_for_sc_track(no_spotify):
 
 
 def test_pick_name_sc_rule(no_spotify):
-    from naming import Name
+    from core.naming import Name
     from sync import Track, pick_name
     t = Track("Baniak69 - Doctor Y - Show me Love x Coca cola ( BNK mashup)", 125, "soundcloud",
               sc_uploader="Baniak69", sc_title="Doctor Y - Show me Love x Coca cola ( BNK mashup)")
@@ -507,7 +507,7 @@ def test_pick_name_sc_rule(no_spotify):
 
 
 def test_pick_name_spotify_track_unchanged(no_spotify):
-    from naming import Name
+    from core.naming import Name
     from sync import Track, pick_name
     t = Track("Maroon 5 - Payphone", 231, "spotify", spotify_name="Maroon 5 - Payphone")
     assert pick_name(t, cand("Payphone (Official Video)", "Maroon5VEVO", source="yt")) == Name("Maroon 5", "Payphone", False)
@@ -606,7 +606,7 @@ def test_download_all_does_not_duplicate_archive_lines(tmp_path, monkeypatch):
 
 
 def test_candidate_with_info_uses_the_videos_own_metadata():
-    from naming import Name
+    from core.naming import Name
     from sync import Track, candidate_with_info, pick_name
     link = {"url": "https://www.youtube.com/watch?v=txL4NGBrTAA", "title": "Release - Topic - Feel The Power",
             "uploader": "", "source": "yt", "artists": [], "track": None}
@@ -783,7 +783,7 @@ def test_cookie_opts_only_when_the_file_exists(monkeypatch, tmp_path):
 
 def _run_sync_main(monkeypatch, tmp_path, env):
     import sync
-    from config import load_settings
+    from core.config import load_settings
     calls = []
     monkeypatch.setattr(sync, "SETTINGS", load_settings(env))
     monkeypatch.setattr(sync, "STAGING_DIR", str(tmp_path / "staging"))
@@ -824,7 +824,7 @@ def test_sync_spotify_playlist_without_app_keys_stops(monkeypatch, tmp_path, cap
 
 def test_load_config_never_exits_and_follows_settings(monkeypatch):
     import sync
-    from config import load_settings
+    from core.config import load_settings
     monkeypatch.setattr(sync, "SETTINGS", load_settings(SPOTIFY_ENV))
     config = sync.load_config()
     assert config["spotify_client_id"] == "id" and config["spotify_playlist_id"] == "pl"

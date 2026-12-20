@@ -31,12 +31,12 @@ import re  # noqa: E402
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
 
-import claude_cli  # noqa: E402
-import sheet  # noqa: E402
-import ui  # noqa: E402
-from colors import bold, green, grey, red  # noqa: E402
-from config import COOKIES_FILE, ENV_FILE, PROJECT_DIR, load_settings, read_env, write_env  # noqa: E402
-from folders import compress, genre_folders, list_tree  # noqa: E402
+from core import claude_cli  # noqa: E402
+from core import sheet  # noqa: E402
+from core import ui  # noqa: E402
+from core.colors import bold, green, grey, red  # noqa: E402
+from core.config import COOKIES_FILE, ENV_FILE, PROJECT_DIR, load_settings, read_env, write_env  # noqa: E402
+from core.folders import compress, genre_folders, list_tree  # noqa: E402
 
 PREFS_FILE = os.path.join(PROJECT_DIR, "genre_prefs.md")
 SPOTIFY_HELP = ("  Spotify needs a free developer app: https://developer.spotify.com/dashboard → Create app,\n"

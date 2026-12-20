@@ -8,7 +8,7 @@ import pytest
 from mutagen.wave import WAVE
 
 from helpers_wav import chunks, make_wav
-from wavtags import read_info, write_info
+from core.wavtags import read_info, write_info
 
 
 def info_count(path):

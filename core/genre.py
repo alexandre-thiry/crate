@@ -12,10 +12,10 @@ import os
 import re
 from collections import Counter
 
-import claude_cli
-from config import PROJECT_DIR
-from folders import flatten, genre_folders, is_audio, list_tree, resolve
-from review import Row, name_key
+from . import claude_cli
+from .config import PROJECT_DIR
+from .folders import flatten, genre_folders, is_audio, list_tree, resolve
+from .review import Row, name_key
 
 PREFS_FILE = os.path.join(PROJECT_DIR, "genre_prefs.md")
 BATCH = 20

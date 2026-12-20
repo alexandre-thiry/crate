@@ -14,7 +14,7 @@ import termios
 import tty
 from contextlib import contextmanager
 
-from folders import flatten, leaves
+from .folders import flatten, leaves
 
 STEP = {"text": ""}  # "crate setup · step 3 of 9", shown above each screen
 

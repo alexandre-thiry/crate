@@ -23,8 +23,8 @@ from urllib.request import Request, urlopen
 
 import yt_dlp
 
-import guesses
-from config import SETTINGS
+from core import guesses
+from core.config import SETTINGS
 
 from sync import (
     ARCHIVE_FILE, FAILED_FILE, SOURCES_FILE, STAGING_DIR, YTDLP_QUIET, Track, cookie_opts, download_all,

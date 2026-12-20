@@ -7,7 +7,7 @@ File format: first line "next <n>", then "<id>\t<path>" lines.
 
 import os
 
-PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the crate folder, not core/
 GUESSES_FILE = os.path.join(PROJECT_DIR, "guesses.txt")
 
 

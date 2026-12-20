@@ -21,9 +21,9 @@ import unicodedata
 
 import mutagen
 
-import guesses
-from config import SETTINGS
-from naming import swap_parts
+from core import guesses
+from core.config import SETTINGS
+from core.naming import swap_parts
 from sync import sanitize_filename, set_title_artist
 
 MUSIC_DIR = SETTINGS.music_dir

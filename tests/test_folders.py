@@ -3,8 +3,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from config import load_settings
-from folders import compress, flatten, genre_folders, list_tree, resolve, staged_tracks, uncovered
+from core.config import load_settings
+from core.folders import compress, flatten, genre_folders, list_tree, resolve, staged_tracks, uncovered
 
 
 def _library(tmp_path):

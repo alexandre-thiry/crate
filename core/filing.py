@@ -11,8 +11,8 @@ import unicodedata
 from mutagen.id3 import ID3, TCON, ID3NoHeaderError
 from mutagen.wave import WAVE
 
-from folders import genre_folders
-from wavtags import write_info
+from .folders import genre_folders
+from .wavtags import write_info
 
 ENERGY_LEVELS = ("peak", "warm up", "closing")
 

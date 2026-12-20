@@ -5,8 +5,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-import ui
-from folders import Node
+from core import ui
+from core.folders import Node
 
 
 def _tree():

@@ -8,8 +8,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 import init
-from claude_cli import ClaudeError
-from config import read_env
+from core.claude_cli import ClaudeError
+from core.config import read_env
 
 INIT_PY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "init.py")
 

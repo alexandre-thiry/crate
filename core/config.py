@@ -10,7 +10,7 @@ import os
 import re
 from dataclasses import dataclass
 
-PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the crate folder, not core/
 ENV_FILE = os.path.join(PROJECT_DIR, ".env")
 COOKIES_FILE = os.path.join(PROJECT_DIR, "soundcloud.cookies")
 

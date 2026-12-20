@@ -25,10 +25,10 @@ from spotipy.oauth2 import SpotifyOAuth, SpotifyOauthError
 import yt_dlp
 from thefuzz import fuzz
 
-import guesses
-from config import COOKIES_FILE, SETTINGS
-from naming import BRACKETS, Name, same_artist, same_title, sc_name, yt_name
-from wavtags import write_info
+from core import guesses
+from core.config import COOKIES_FILE, SETTINGS
+from core.naming import BRACKETS, Name, same_artist, same_title, sc_name, yt_name
+from core.wavtags import write_info
 
 # --- Paths ---
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -54,7 +54,7 @@ TRACK_DELAY_AFTER_429 = 10  # seconds between tracks after a 429 has been hit
 SC_RETRY_WAITS      = [10, 30, 60]  # exponential backoff for SC 429 retries
 
 
-from colors import COLOR, grey, green, paint, red  # noqa: F401 (re-exported for grab/tests)
+from core.colors import COLOR, grey, green, paint, red  # noqa: F401 (re-exported for grab/tests)
 
 
 class _Silent:

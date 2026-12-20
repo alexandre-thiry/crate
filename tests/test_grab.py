@@ -88,7 +88,7 @@ def test_playlist_dir_rejects_empty_name():
 
 
 def test_grab_dir_location():
-    import config
+    from core import config
     assert GRAB_DIR == config.SETTINGS.grab_dir
 
 
@@ -176,7 +176,7 @@ def test_unreadable_short_link_gives_a_short_error(monkeypatch, capsys):
 def test_spotify_link_without_app_keys_says_how_to_fix_it(monkeypatch, capsys):
     import pytest
     import grab
-    from config import load_settings
+    from core.config import load_settings
     monkeypatch.setattr(grab, "SETTINGS", load_settings({}))
     monkeypatch.setattr(grab.sys, "argv", ["grab.py", "https://open.spotify.com/track/abc123"])
     with pytest.raises(SystemExit) as e:
