@@ -2,9 +2,10 @@
 """
 Crate — grab.py
 Downloads from a link:
-  - a Spotify or SoundCloud playlist → ~/Desktop/Music/Downloaded Playlists/<Spotify|SoundCloud>/<Playlist Name>/,
+  - a Spotify or SoundCloud playlist → <grab folder>/<Spotify|SoundCloud>/<Playlist Name>/ (GRAB_DIR, default
+    ~/Desktop/Music/Downloaded Playlists),
     same SC → YT search order as sync.py; re-running the link only downloads tracks added since last time
-  - a single track (SoundCloud / Spotify track, YouTube video) → ~/Desktop/Music/_staging/, logged in archive.txt.
+  - a single track (SoundCloud / Spotify track, YouTube video) → the staging folder (STAGING_DIR), logged in archive.txt.
     SoundCloud and YouTube links download exactly that upload (SoundCloud with Go+: the original file if offered);
     Spotify tracks and DRM-locked SoundCloud tracks are searched like sync.
 

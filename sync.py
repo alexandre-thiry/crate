@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Crate — sync.py
-Fetches tracks from Spotify and SoundCloud playlists, deduplicates,
-and downloads new tracks to ~/Desktop/Music/_staging/
+Fetches tracks from your Spotify and/or SoundCloud playlist (each optional), deduplicates,
+and downloads new tracks to the staging folder (STAGING_DIR, default ~/Desktop/Music/_staging/).
 """
 
 import json
